@@ -444,8 +444,15 @@ button.li { width: 100%; text-align: left; } button.li:active { opacity: .6; }
 .cat-picture { width: 1.25em; height: 1.25em; vertical-align: -.25em; pointer-events: none; }
 .ico .cat-picture { width: 88%; height: 88%; display: block; }
 .tx.sel .cat-picture { display: none; }
-.empty-scene, .intro-scene { display: block; width: 100%; height: 100px; margin: 0 auto 12px; }
-.intro-scene { height: 112px; padding: 6px; border-radius: 16px; background: linear-gradient(120deg,var(--field),var(--mint)); margin-top: 10px; }
+.empty.illustrated-empty { padding: 12px; margin-bottom: 12px; }
+.illustrated-empty .empty-message { display: flex; justify-content: center; align-items: center; }
+.empty-scene { display: block; width: 62px; height: 40px; margin: 0 auto 4px; }
+.empty-message .empty-scene { flex: none; margin: 0 8px 0 0; }
+.illustrated-empty .rowbtn.mid { flex-direction: row; margin-top: 6px; padding-right: 0; }
+.illustrated-empty .btn { padding: 8px 10px; }
+.wide .empty.illustrated-empty { padding: 18px; }
+.wide .empty-scene { width: 88px; height: 56px; }
+.intro-scene { display: block; width: 100%; margin: 0 auto 12px; height: 112px; padding: 6px; border-radius: 16px; background: linear-gradient(120deg,var(--field),var(--mint)); margin-top: 10px; }
 .leg + .leg, .ins + .ins, .grp .tx + .tx { border-top: 1px solid var(--line); }
 .leg .mini { max-width: 100px; }
 #searchBtn { background: var(--card); border-radius: 50%; width: 42px; border: 1px solid var(--line); }

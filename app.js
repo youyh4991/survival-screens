@@ -165,6 +165,14 @@
       frame.replaceWith(document.createTextNode(frame.getAttribute('data-fallback')));
     }
   }, true);
+  var uiPictureNames = {
+    '📈': 'forecast', '🌿': 'leaf', '🔺': 'rise', '👍': 'less', '📅': 'calendar', '🔒': 'lock',
+    '✏️': 'write', '🖼️': 'capture', '📄': 'file', '🔔': 'bell'
+  };
+  function uiPicture(mark) {
+    var name = uiPictureNames[mark];
+    return name ? picture('ui-' + name, 'cat-picture', mark) : esc(mark);
+  }
   function catPicture(cat, type, glyph) {
     var side = type === 'in' ? S.cats.in : type === 'out' ? S.cats.out : allCats();
     var pair = side.find(function (c) { return c[0] === cat; });
@@ -763,9 +771,9 @@
   }
   function showAddMenu() {
     openSheet('<h2>한꺼번에 넣기<button data-act="close" aria-label="닫기">×</button></h2>' +
-      (WEB ? '' : '<button class="opt" data-act="pickshots"><span class="ico">🖼️</span><span><b>캡처한 그림으로</b><small>카드 · 은행 · 뱅크샐러드 앱의 내역 화면을 캡처해서 올립니다. 길게 이어 찍은 한 장이 가장 정확합니다.</small></span></button>') +
-      '<button class="opt" data-act="pickfile"><span class="ico">📄</span><span><b>엑셀 · CSV 파일로</b><small>뱅크샐러드의 「엑셀 내보내기」 파일이나 카드사 · 은행에서 내려받은 표. 글자를 읽는 것이 아니라서 그림보다 정확합니다.</small></span></button>' +
-      '<button class="opt" data-act="addone"><span class="ico">✏️</span><span><b>직접 적기</b><small>한 건씩 손으로 적습니다. 아래 ＋ 단추와 같습니다.</small></span></button>' +
+      (WEB ? '' : '<button class="opt" data-act="pickshots"><span class="ico">' + uiPicture('🖼️') + '</span><span><b>캡처한 그림으로</b><small>카드 · 은행 · 뱅크샐러드 앱의 내역 화면을 캡처해서 올립니다. 길게 이어 찍은 한 장이 가장 정확합니다.</small></span></button>') +
+      '<button class="opt" data-act="pickfile"><span class="ico">' + uiPicture('📄') + '</span><span><b>엑셀 · CSV 파일로</b><small>뱅크샐러드의 「엑셀 내보내기」 파일이나 카드사 · 은행에서 내려받은 표. 글자를 읽는 것이 아니라서 그림보다 정확합니다.</small></span></button>' +
+      '<button class="opt" data-act="addone"><span class="ico">' + uiPicture('✏️') + '</span><span><b>직접 적기</b><small>한 건씩 손으로 적습니다. 아래 ＋ 단추와 같습니다.</small></span></button>' +
       (WEB ? '<p class="help"><b>캡처한 그림</b>은 휴대폰에 깐 앱에서 넣어 주세요. 넣은 내역은 공유로 여기에도 나옵니다.</p>' : '') + '<p class="help">' + (WEB ? '파일은 이 기기' : '그림과 파일은 이 휴대폰') + ' 안에서만 읽고 밖으로 보내지 않습니다. 넣기 전에 목록을 보여 주므로 틀린 것은 고치거나 뺄 수 있습니다.</p>');
   }
 
@@ -891,7 +899,7 @@
     up.slice(0, 4).forEach(function (u) { h += '<button class="li" data-do="fixedit:' + u.i + '"><span class="ico sm">' + catPicture(u.f.cat, u.f.type || 'out') + '</span><span class="lt">' + esc(u.f.name) + '<small>' + u.day + '일 · ' + u.left + '일 뒤 · ' + esc(u.f.who) + '</small></span><b class="' + (u.f.type === 'in' ? 'in' : '') + '">' + (u.f.type === 'in' ? '+' : '') + won(u.f.amount) + '원</b></button>'; });
     return h + (up.length > 4 ? '<p class="help">그 밖에 ' + (up.length - 4) + '건이 더 있습니다. 설정의 「매달 오가는 돈」에서 모두 봅니다.</p>' : '') + '</div>';
   }
-  function emptyBox(msg) { return '<div class="empty">' + picture('art-empty', 'empty-scene') + msg + '<div class="rowbtn mid"><button class="btn" data-act="addone">직접 적기</button><button class="btn ghost" data-do="addmenu">캡처 · 파일로 넣기</button></div></div>'; }
+  function emptyBox(msg) { return '<div class="empty illustrated-empty"><div class="empty-message">' + picture('art-empty', 'empty-scene') + msg + '</div><div class="rowbtn mid"><button class="btn" data-act="addone">직접 적기</button><button class="btn ghost" data-do="addmenu">캡처 · 파일로 넣기</button></div></div>'; }
   function viewList() {
     var h = '';
     if (searching) {
@@ -913,7 +921,11 @@
     if (s.out > 0) { var cr = catRows(list, s.out, 4); h = h.replace('<!--cats-->', '<div class="card"><h3>어디에 썼나<small>눌러서 자세히</small></h3>' + cr.html + (cr.n > 4 ? '<button class="more" data-act="gostats">분류 ' + cr.n + '개 모두 보기</button>' : '') + '</div>'); }
     if (catF) list = list.filter(function (t) { return t.cat === catF; });
     if (typeF) list = list.filter(function (t) { return (t.type === 'in') === (typeF === 'in'); });
-    if (!list.length) return h + (catF || typeF ? '<div class="empty">' + (catF ? '이 분류로 적힌 내역이 없습니다.' : typeF === 'in' ? '이 달에 들어온 돈이 없습니다.' : '이 달에 나간 돈이 없습니다.') + '</div>' : emptyBox(isNow(cur) ? '아직 적힌 내역이 없습니다.' : (cur.m + 1) + '월에는 적힌 내역이 없습니다.'));
+    if (!list.length) {
+      if (catF || typeF) return h + '<div class="empty">' + (catF ? '이 분류로 적힌 내역이 없습니다.' : typeF === 'in' ? '이 달에 들어온 돈이 없습니다.' : '이 달에 나간 돈이 없습니다.') + '</div>';
+      var empty = emptyBox(isNow(cur) ? '아직 적힌 내역이 없습니다.' : (cur.m + 1) + '월에는 적힌 내역이 없습니다.');
+      return isWide() ? h + empty : empty + h;
+    }
     if (catF || typeF) { var cs = sums(list); h += '<div class="day"><span>' + esc(catF || (typeF === 'in' ? '들어온 돈' : '나간 돈')) + ' ' + list.length + '건</span><span>' + (cs.out ? '-' + won(cs.out) + '원' : '') + (cs.inn ? ' +' + won(cs.inn) + '원' : '') + '</span></div>'; }
     var key = cur.y + '-' + cur.m + '-' + who + '-' + catF + '-' + typeF;
     if (key !== listKey) { listKey = key; listLimit = 300; }
@@ -929,7 +941,7 @@
       if (dm) { var d = new Date(t.ts); return d.getMonth() + 1 === +dm[1] && d.getDate() === +dm[2]; }
       return (t.memo + ' ' + t.cat + ' ' + t.who + ' ' + t.method + ' ' + (t.card || '') + ' ' + (t.shop || '')).toLowerCase().indexOf(k) >= 0 || (isNum && String(Math.abs(t.amount)).indexOf(kn) >= 0);
     }).sort(function (a, b) { return b.ts - a.ts; });
-    if (!list.length) return '<div class="empty">' + picture('art-search', 'empty-scene') + '찾는 내역이 없습니다.' + (searchScope === 'month' ? '<br>위에서 「모든 달에서」를 눌러 보세요.' : '') + '</div>';
+    if (!list.length) return '<div class="empty illustrated-empty">' + picture('art-search', 'empty-scene') + '찾는 내역이 없습니다.' + (searchScope === 'month' ? '<br>위에서 「모든 달에서」를 눌러 보세요.' : '') + '</div>';
     var s = sums(list);
     return '<div class="day"><span>' + list.length + '건</span><span>' + (s.out ? '-' + won(s.out) + '원' : '') + (s.inn ? ' +' + won(s.inn) + '원' : '') + '</span></div>' + groups(list.slice(0, resLimit), true) +
       (list.length > resLimit ? '<button class="more card" data-do="resmore">아래에 ' + (list.length - resLimit) + '건 더 있습니다 · 더 보기</button>' : '');
@@ -1023,7 +1035,7 @@
     if (days >= 14 && best >= 0) out.push(['📅', '<b>' + DAYS[best] + '요일</b>에 가장 많이 씁니다.<small>' + DAYS[best] + '요일 하루 평균 ' + won(bestV) + '원</small>']);
     if (fixedSum > 0) out.push(['🔒', '매달 나가는 돈 <b>' + won(fixedSum) + '원</b>, 그 밖에 쓴 돈 <b>' + won(varSum) + '원</b>입니다.']);
     if (!out.length) return '';
-    return '<div class="card"><h3>소비 분석</h3>' + out.map(function (o) { return '<div class="ins"><span class="ico sm">' + o[0] + '</span><p>' + o[1] + '</p></div>'; }).join('') + '</div>';
+    return '<div class="card"><h3>소비 분석</h3>' + out.map(function (o) { return '<div class="ins"><span class="ico sm">' + uiPicture(o[0]) + '</span><p>' + o[1] + '</p></div>'; }).join('') + '</div>';
   }
 
   /* ---------- 정리할 것: 분류가 흐트러진 곳을 찾아 고칠 길을 준다 ----------
@@ -1943,7 +1955,7 @@
     openSheet('<h2>영등포에서 살아남기<button data-act="close" aria-label="닫기">×</button></h2>' + picture('art-intro', 'intro-scene') + '<p class="help" style="font-size:15px">둘이 같이 쓰는 가계부입니다. 두 가지만 정하면 바로 쓸 수 있습니다.</p>' +
       '<label class="f">1. 이 휴대폰을 쓰는 사람</label><div class="chips">' + S.people.map(function (p) { return '<button class="chip' + (S.me === p ? ' on' : '') + '" data-do="introme:' + esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div>' +
       '<label class="f">2. 한 달 예산 (비워 두고 나중에 정해도 됩니다)</label><div class="amount sm"><input id="introBudget" inputmode="numeric" placeholder="예: 2,000,000" value="' + (S.budget ? won(S.budget) : '') + '"><span>원</span></div>' +
-      '<label class="f">내역을 넣는 세 가지 방법</label><div class="ins"><span class="ico sm">✏️</span><p><b>직접 적기</b><small>아래 ＋ 단추</small></p></div><div class="ins"><span class="ico sm">🖼️</span><p><b>캡처 · 엑셀로 한꺼번에</b><small>＋ 위의 그림 단추. 카드 · 은행 · 뱅크샐러드 화면이나 파일</small></p></div><div class="ins"><span class="ico sm">🔔</span><p><b>결제 알림으로 저절로</b><small>설정 → 결제 알림 자동 저장</small></p></div>' +
+      '<label class="f">내역을 넣는 세 가지 방법</label><div class="ins"><span class="ico sm">' + uiPicture('✏️') + '</span><p><b>직접 적기</b><small>아래 ＋ 단추</small></p></div><div class="ins"><span class="ico sm">' + uiPicture('🖼️') + '</span><p><b>캡처 · 엑셀로 한꺼번에</b><small>＋ 위의 그림 단추. 카드 · 은행 · 뱅크샐러드 화면이나 파일</small></p></div><div class="ins"><span class="ico sm">' + uiPicture('🔔') + '</span><p><b>결제 알림으로 저절로</b><small>설정 → 결제 알림 자동 저장</small></p></div>' +
       '<div class="rowbtn"><button class="btn wide" data-do="introdone">시작하기</button></div><p class="help">이름 바꾸기, 둘이 같이 보기(공유)는 설정에 있습니다.</p>');
   }
   DO.introme = function (pn, el) { S.me = pn; save(); Array.prototype.forEach.call(el.parentNode.children, function (c) { c.classList.toggle('on', c === el); }); };
