@@ -76,7 +76,9 @@
       /* catMap: 캡처 · 파일에서 온 분류 이름 → 내가 합쳐 둔 분류(다음에 넣을 때도 그 분류로). ver: 두 휴대폰 가운데 가장 높은 판 번호. */
       catMap: {}, ver: '',
       /* 한 주에 한 번 「내역 넣을 때」 알림(이 휴대폰에만). dow: 0 일요일 ~ 6 토요일. asked: 켤지 한 번 물어봤는지. */
-      remind: { on: false, dow: 0, hour: 20 }
+      remind: { on: false, dow: 0, hour: 20 },
+      /* 용돈 규칙 안내에서 [확인]한 내역(이 기기에만) */
+      alSeen: {}
     };
   }
   function load() {
@@ -89,7 +91,7 @@
     if (!d || typeof d !== 'object' || Array.isArray(d)) return f;
     for (var k in f) if (d[k] === undefined || (d[k] === null && k !== 'sync')) d[k] = f[k];
     ['tx', 'pending', 'log', 'fixed'].forEach(function (a) { if (!Array.isArray(d[a])) d[a] = []; });
-    ['rules', 'lastMethod', 'catBudget', 'fixes', 'imp', 'catMap'].forEach(function (a) { if (!d[a] || typeof d[a] !== 'object' || Array.isArray(d[a])) d[a] = {}; });
+    ['rules', 'lastMethod', 'catBudget', 'fixes', 'imp', 'catMap', 'alSeen'].forEach(function (a) { if (!d[a] || typeof d[a] !== 'object' || Array.isArray(d[a])) d[a] = {}; });
     if (!d.remind || typeof d.remind !== 'object') d.remind = { on: false, dow: 0, hour: 20 };
     d.tx = d.tx.filter(function (t) { return t && typeof t === 'object' && t.id && typeof t.amount === 'number' && typeof t.ts === 'number'; });
     d.fixed = d.fixed.filter(function (x) { return x && x.id && x.name; });
@@ -321,6 +323,74 @@
     try { N.ackInbox(arr.length); } catch (e) {}
     if (added) { toast('결제 알림 ' + added + '건을 자동으로 적었습니다'); syncSoon(); }
     softRender();
+  }
+
+  /* ---------- 용돈 규칙 ----------
+     월급 말고 들어온 돈(성과급 · 부수입)에서 얼마를 받은 사람의 용돈으로 돌릴지. 세금처럼 구간마다 비율이 다르고, 한 번에 가져갈 수 있는 최대가 있다.
+     내역의 al: 1 이면 규칙을 쓰고 0 이면 안 쓴다(사용자가 고른 것, 함께 맞춤). 없으면 분류와 이름을 보고 정한다.
+     S.alSeen: 이 기기에서 [확인]한 것(id → 그때의 금액). 두 사람이 저마다 봐야 하므로 맞추지 않는다. */
+  var AL_STEPS = [[300000, 30], [2000000, 15], [10000000, 10], [Infinity, 5]], AL_MAX = 1000000;
+  var AL_FROM = new Date(2026, 11, 27).getTime();
+  var AL_WORD = /성과|상여|보너스|인센티브|부수입|알바|아르바이트|강의료|원고료/;
+  var AL_PAY = /명절|휴가비|정근|연가|수당|월급|봉급/;   /* 정해진 때 나오는 것은 월급처럼 가계에 넣기로 했다 */
+  function alShare(amount) {
+    var sum = 0, lo = 0;
+    AL_STEPS.forEach(function (s) { if (amount > lo) sum += (Math.min(amount, s[0]) - lo) * s[1]; lo = s[0]; });
+    return Math.min(AL_MAX, Math.floor(sum / 100));
+  }
+  function alAuto(t) {
+    if (t.fix || t.x) return false;
+    if (/용돈|환급|환불|이자|캐시백/.test(t.cat) || AL_PAY.test(t.memo || '')) return false;
+    return AL_WORD.test(t.memo || '') || AL_WORD.test(t.cat) || /^(기타\s*수입|사업\s*수입)$/.test(t.cat);
+  }
+  function alOn(t) { return t.type === 'in' && t.amount > 0 && (t.al === 1 || (t.al !== 0 && alAuto(t))); }
+  function alNew() {
+    var since = Math.max(AL_FROM, day0(Date.now()) - 60 * DAY);
+    return live().filter(function (t) { return t.ts >= since && alOn(t) && S.alSeen[t.id] !== t.amount; }).sort(function (a, b) { return b.ts - a.ts; });
+  }
+  function alCards() {
+    var l = alNew(), h = '';
+    l.slice(0, 3).forEach(function (t) {
+      var a = alShare(t.amount), d = new Date(t.ts);
+      h += '<div class="notice two alw"><span><b>' + esc(t.who) + '</b> 용돈으로 <b>' + won(a) + '원</b><small>' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + esc(t.memo || t.cat) + ' ' + won(t.amount) + '원 · 가계에 ' + won(t.amount - a) + '원</small></span>' +
+        '<button data-do="alno:' + esc(t.id) + '">용돈 규칙 아님</button><button data-do="alok:' + esc(t.id) + '">확인</button></div>';
+    });
+    if (l.length > 3) h += '<p class="help">용돈 규칙으로 볼 것이 ' + (l.length - 3) + '건 더 있습니다. 확인하면 이어서 나옵니다.</p>';
+    return h;
+  }
+  DO.alok = function (id) {
+    var t = live().filter(function (x) { return x.id === id; })[0]; if (!t) return;
+    S.alSeen[id] = t.amount;
+    var ids = {}; S.tx.forEach(function (x) { if (!x.d) ids[x.id] = 1; });
+    Object.keys(S.alSeen).forEach(function (k) { if (!ids[k]) delete S.alSeen[k]; });
+    save(); render();
+  };
+  DO.alno = function (id) {
+    var t = live().filter(function (x) { return x.id === id; })[0]; if (!t) return;
+    var was = t.al;
+    t.al = 0; touch(t); save(); render(); syncSoon();
+    toast('이 돈에는 용돈 규칙을 쓰지 않습니다', '되돌리기', function () { S.tx.forEach(function (x) { if (x.id === id) { if (was === undefined) delete x.al; else x.al = was; touch(x); } }); save(); render(); syncSoon(); });
+  };
+  /* 적는 창: 들어온 돈이면 용돈으로 얼마인지 바로 보여 준다 */
+  function alForm() {
+    var b = $('fAl'); if (!b || !form) return;
+    b.hidden = form.type !== 'in'; if (b.hidden) return;
+    var amt = num($('fAmt').value), x = form.excl !== undefined ? form.excl === '1' : !!form.x;
+    var on = alOn({ type: 'in', amount: 1, cat: form.cat, memo: $('fMemo').value, fix: form.fix, x: x, al: form.al }), a = alShare(amt);
+    var h = '<label class="f">용돈 규칙</label><div class="chips"><button class="chip' + (on ? ' on' : '') + '" data-do="alset:1">쓰기</button><button class="chip' + (on ? '' : ' on') + '" data-do="alset:0">안 쓰기</button></div>' +
+      '<p class="help">' + (on ? (amt ? '용돈으로 <b>' + won(a) + '원</b>, 가계에 <b>' + won(amt - a) + '원</b>입니다.' : '금액을 적으면 용돈으로 얼마인지 나옵니다.') : '월급 · 수당이나 돌려받은 돈으로 보고 뺐습니다. 성과급 · 부수입이면 [쓰기]를 눌러 주세요.') + '</p>';
+    if (b.innerHTML !== h) b.innerHTML = h;
+  }
+  DO.alset = function (v) { if (form) { form.al = +v; alForm(); } };
+  function alRuleCard() {
+    var lo = 0, rows = AL_STEPS.map(function (s) {
+      var n = s[0] === Infinity ? man(lo) + '원 넘는 부분' : lo ? man(lo) + ' ~ ' + man(s[0]) + '원 부분' : man(s[0]) + '원까지'; lo = s[0];
+      return '<div class="kv"><span>' + n + '</span><b>' + s[1] + '%</b></div>';
+    }).join('');
+    return '<div class="card" id="sec-allow"><h3>용돈 규칙</h3><p class="help">월급 말고 들어온 돈(성과급 · 부수입)에서 받은 사람이 용돈으로 가져가는 몫입니다. 나머지는 가계에 넣습니다.</p>' + rows +
+      '<div class="kv"><span>한 번에 가져가는 최대</span><b>' + man(AL_MAX) + '원</b></div>' +
+      '<label class="f">얼마인지 셈해 보기</label><div class="amount sm"><input id="alCalc" inputmode="numeric" placeholder="예: 200,000"><span>원</span></div><p class="help" id="alOut">들어온 금액을 적어 보세요.</p>' +
+      '<p class="help">해당하는 돈이 들어온 것으로 적히면 두 사람의 첫 화면에 저마다 알려 줍니다. 월급과 명절 휴가비 같은 정해진 수당, 환급, 이자는 빼고 봅니다.</p></div>';
   }
 
   /* ---------- 고정 지출 ---------- */
@@ -829,7 +899,7 @@
         '<div class="chips scroll"><button class="chip' + (searchScope === 'all' ? ' on' : '') + '" data-do="scope:all">모든 달에서</button><button class="chip' + (searchScope === 'month' ? ' on' : '') + '" data-do="scope:month">' + (cur.m + 1) + '월에서만</button></div><div id="results">' + results() + '</div>';
     }
     var list = inPeriod(cur, 0, true).sort(function (a, b) { return b.ts - a.ts; }), s = sums(list);
-    h += hero(list, s) + shotsLeft();
+    h += alCards() + hero(list, s) + shotsLeft();
     if (N && N.hasListener() && !N.listenerEnabled()) h += '<div class="notice"><span>결제 알림 자동 저장이 꺼져 있습니다.</span><button data-act="goset">켜기</button></div>';
     if (S.lastAutoAt && Date.now() - S.lastAutoAt > 5 * DAY && Date.now() > (S.quietUntil || 0)) h += '<div class="notice"><span>5일 넘게 자동으로 들어온 결제가 없습니다. MacroDroid 기간이 끝났는지 확인해 보세요.</span><button data-act="quiet">닫기</button></div>';
     if (S.pending.length) h += '<div class="notice"><span>결제인지 확인할 알림이 ' + S.pending.length + '건 있습니다.</span><button data-act="pending">보기</button></div>';
@@ -1246,7 +1316,7 @@
       '<div class="rowbtn"><button class="btn" data-act="login">로그인</button><button class="btn ghost" data-act="signup">처음 만들기</button><button class="btn ghost" data-act="resetpw">비밀번호를 잊었어요</button></div></div>';
   }
   function viewSet() {
-    var h = '<div class="chips scroll jump">' + [['share', '공유'], ['me', '사람'], ['budget', '예산'], ['fixed', '고정'], ['cats', '분류'], ['import', '넣기'], ['noti', '알림'], ['look', '화면'], ['keep', '보관'], ['help', '도움말']].map(function (x) { return '<button class="chip" data-do="jump:' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' + viewShare();
+    var h = '<div class="chips scroll jump">' + [['share', '공유'], ['me', '사람'], ['budget', '예산'], ['allow', '용돈'], ['fixed', '고정'], ['cats', '분류'], ['import', '넣기'], ['noti', '알림'], ['look', '화면'], ['keep', '보관'], ['help', '도움말']].map(function (x) { return '<button class="chip" data-do="jump:' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' + viewShare();
     h += '<div class="card" id="sec-me"><h3>이 휴대폰을 쓰는 사람</h3><div class="chips">' + S.people.map(function (p) { return '<button class="chip' + (S.me === p ? ' on' : '') + '" data-me="' + esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div>' +
       '<p class="help">이 휴대폰에서 적거나 자동으로 들어온 내역은 이 사람이 쓴 것으로 적힙니다.</p>' +
       '<label class="f">두 사람 이름 바꾸기</label><div class="row2"><input class="t" id="p0" maxlength="8" value="' + esc(S.people[0]) + '"><input class="t" id="p1" maxlength="8" value="' + esc(S.people[1]) + '"></div>' +
@@ -1256,6 +1326,7 @@
       '<label class="f">한 달이 시작되는 날 (월급날에 맞추려면 바꿉니다)</label><div class="amount sm"><span>매달</span><input id="startDay" inputmode="numeric" maxlength="2" value="' + (S.startDay || 1) + '"><span>일</span></div>' +
       '<p class="help">예산을 적어 두면 첫 화면에 남은 돈과 하루에 쓸 수 있는 돈이 나옵니다. 시작하는 날은 1~28 사이로 적습니다.</p><div class="rowbtn"><button class="btn ghost" data-act="budget">저장</button><button class="btn ghost" data-act="budgets">분류마다 예산 정하기' + (Object.keys(S.catBudget).length ? ' (' + Object.keys(S.catBudget).length + ')' : '') + '</button></div></div>';
 
+    h += alRuleCard();
     h += '<div class="card" id="sec-fixed"><h3>매달 오가는 돈 (고정 지출 · 수입)</h3>';
     if (!S.fixed.length) h += '<p class="help">월세, 보험, 통신비처럼 매달 같은 날 나가는 돈이나 월급처럼 들어오는 돈을 적어 두면 그날 저절로 내역에 들어갑니다.</p>';
     S.fixed.forEach(function (f, i) { h += '<button class="li' + (f.off ? ' dim' : '') + '" data-do="fixedit:' + i + '"><span class="ico sm">' + catPicture(f.cat, f.type || 'out') + '</span><span class="lt">' + esc(f.name) + (f.off ? ' (멈춤)' : '') + '<small>매달 ' + f.day + '일 · ' + esc(f.who) + ' · ' + esc(f.method) + '</small></span><b class="' + (f.type === 'in' ? 'in' : '') + '">' + (f.type === 'in' ? '+' : '') + won(f.amount) + '원</b><span class="go">›</span></button>'; });
@@ -1429,6 +1500,7 @@
     if (form._neg) h += '<p class="help">취소(환불)된 결제입니다. 합계에서 빠집니다.</p>';
     h += '<label class="f">내용 (가게 이름 등)</label><input class="t" id="fMemo" maxlength="40" enterkeyhint="done" value="' + esc(form.memo) + '" placeholder="예: 영등포시장 과일"><div id="fSug">' + (isNew ? memoChips() : '') + '</div>' + (form.shop ? '<p class="help">화면에 적혀 있던 가게 이름: <b>' + esc(form.shop) + '</b></p>' : '');
     h += '<label class="f">분류</label><div id="fCats">' + chipRow('cat', catsFor(form.type, form.cat), form.cat) + '</div>';
+    h += '<div id="fAl" hidden></div>';
     h += '<label class="f">무엇으로</label>' + chipRow('method', METHODS, form.method);
     h += '<label class="f">누가</label>' + chipRow('who', S.people, form.who);
     h += '<label class="f">합계</label><div class="chips" data-g="excl"><button class="chip' + (form.x ? '' : ' on') + '" data-v="0">합계에 넣기</button><button class="chip' + (form.x ? ' on' : '') + '" data-v="1">합계에서 빼기</button></div>' +
@@ -1436,11 +1508,11 @@
     h += '<label class="f">날짜와 시간</label>' + dateChips() + '<input class="t" id="fTs" type="datetime-local" style="margin-top:8px" value="' + localISO(form.ts) + '">';
     if (form.raw) h += '<label class="f">받은 알림 원문</label><div class="raw">' + esc(form.raw) + '</div>';
     h += '<div class="rowbtn"><button class="btn wide" data-act="savetx">' + (inShot ? '이대로 넣을 목록에 두기' : pendingIdx != null ? '가계부에 넣기' : '저장') + '</button></div>';
-    if (inShot) { openSheet(h + '<div class="rowbtn"><button class="btn ghost wide" data-act="close">고치지 않고 돌아가기</button></div>'); return; }
+    if (inShot) { openSheet(h + '<div class="rowbtn"><button class="btn ghost wide" data-act="close">고치지 않고 돌아가기</button></div>'); alForm(); return; }
     if (isNew) h += '<div class="rowbtn"><button class="btn ghost wide" data-act="savemore">저장하고 하나 더 적기</button></div>';
     else h += (pendingIdx == null ? '<div class="rowbtn"><button class="btn ghost" style="flex:1" data-act="copytx">똑같이 하나 더</button>' + (form.amount > 1 ? '<button class="btn ghost" style="flex:1" data-act="splittx">둘로 나누기</button>' : '') + '</div>' : '') +
       '<div class="rowbtn"><button class="btn danger wide" data-act="deltx">' + (pendingIdx != null ? '결제가 아님 (버리기)' : '이 내역 지우기') + '</button></div>';
-    openSheet(h);
+    openSheet(h); alForm();
     if (isNew) setTimeout(function () { var a = $('fAmt'); if (a) a.focus(); }, 60);
   }
   function showPending() {
@@ -1813,8 +1885,9 @@
 
   /* ---------- 처음 안내 · 새로 바뀐 것 · 문제 보내기 ---------- */
   /* 넷째 칸은 그 소식이 실린 번호(없으면 1). 새 판으로 바꾼 사람에게는 아직 못 본 번호의 소식만 보여 준다. */
-  var NEWS_N = 6;
+  var NEWS_N = 7;
   var NEWS = [
+    ['🎀', '용돈 규칙을 알려 줍니다', '성과급 · 부수입이 들어온 것으로 적히면, 용돈으로 얼마인지 두 사람의 첫 화면에 알려 줍니다. 규칙은 설정 → 용돈에 있습니다.', 7],
     ['✨', '이제 저절로 새것이 됩니다', '이 화면은 앱을 다시 설치하지 않고 저절로 들어왔습니다. 앞으로 고친 것은 앱을 껐다 켜면 바뀝니다. 휴대폰 기능이 바뀔 때만 설치 파일을 새로 깔아야 하고, 그때는 앱이 알려 드립니다.', 6],
     ['🔄', '두 휴대폰이 어긋나지 않게', '인터넷이 안 될 때 적은 내역도 나중에 다른 휴대폰으로 갑니다. 지우거나 고친 것이 되돌아오지 않습니다. 두 휴대폰 모두 새 판이어야 온전합니다.', 5],
     ['🖼️', '캡처를 다시 넣어도 빠지거나 겹치지 않게', '겹치는 날을 다시 넣거나 여러 장을 한꺼번에 넣을 때, 같은 금액의 다른 내역이 빠지지 않습니다. 고치거나 둘로 나눈 내역도 이미 있는 것으로 알아봅니다.', 5],
@@ -2161,7 +2234,9 @@
 
   document.addEventListener('input', function (e) {
     var id = e.target.id;
-    if (id === 'fAmt' || id === 'budget' || id === 'xAmt' || id === 'cbAmt' || id === 'introBudget' || id === 'spAmt' || e.target.classList.contains('cbi')) { var n = String(e.target.value).replace(/[^0-9]/g, '').slice(0, 11); e.target.value = n ? won(parseInt(n, 10)) : ''; }
+    if (id === 'fAmt' || id === 'budget' || id === 'alCalc' || id === 'xAmt' || id === 'cbAmt' || id === 'introBudget' || id === 'spAmt' || e.target.classList.contains('cbi')) { var n = String(e.target.value).replace(/[^0-9]/g, '').slice(0, 11); e.target.value = n ? won(parseInt(n, 10)) : ''; }
+    if (id === 'alCalc') { var ac = num(e.target.value), as = alShare(ac); $('alOut').innerHTML = ac ? '용돈으로 <b>' + won(as) + '원</b>, 가계에 <b>' + won(ac - as) + '원</b>입니다.' : '들어온 금액을 적어 보세요.'; }
+    if (id === 'fAmt' || id === 'fMemo') alForm();
     if (id === 'startDay' || id === 'xDay') e.target.value = String(e.target.value).replace(/[^0-9]/g, '').slice(0, 2);
     if (e.target.classList.contains('cbi')) paintBudgetSum();
     if (id === 'shotDate' && shots) { var sd = e.target.value.split('-'); if (sd.length === 3) { shots.items.forEach(function (x) { if (!x.noDate) return; x.dateSet = true; var o = new Date(x.t.ts); x.t.ts = new Date(+sd[0], +sd[1] - 1, +sd[2], o.getHours(), o.getMinutes()).getTime(); }); remarkDups(shots.items); paintShots(); } }
@@ -2204,7 +2279,7 @@
     if (d.cat) { sel = null; if (!detail) backScroll = $('view').scrollTop; detail = { cat: d.cat }; render(); $('view').scrollTop = 0; return; }
     if (d.cday) { sel = null; calDay = +d.cday; var sc = $('view').scrollTop; render(); $('view').scrollTop = sc; return; }
     if (d.shop) { detail = null; sel = null; tab = 'list'; searching = true; q = d.shop; render(); $('view').scrollTop = 0; return; }
-    if (d.add !== undefined && form) { var a = $('fAmt'), v = +d.add ? num(a.value) + (+d.add) : 0; a.value = v ? won(v) : ''; return; }
+    if (d.add !== undefined && form) { var a = $('fAmt'), v = +d.add ? num(a.value) + (+d.add) : 0; a.value = v ? won(v) : ''; alForm(); return; }
     if (d.day !== undefined && form) {
       var old = new Date(form.ts), base = new Date(day0(Date.now()) - (+d.day) * DAY + DAY / 2);
       form.ts = new Date(base.getFullYear(), base.getMonth(), base.getDate(), old.getHours(), old.getMinutes()).getTime();
@@ -2216,6 +2291,7 @@
         $('fMemo').value = src.memo; form.cat = src.cat; form.method = src.method; form._catTouched = true;
         $('fCats').innerHTML = chipRow('cat', catsFor(form.type, form.cat), form.cat);
         Array.prototype.forEach.call(document.querySelectorAll('#sheet [data-g=method] .chip'), function (c) { c.classList.toggle('on', c.dataset.v === src.method); });
+        alForm();
         if (!num($('fAmt').value)) $('fAmt').focus();
       }
       return;
@@ -2227,6 +2303,7 @@
       else if (g && g.charAt(0) === 'x' && fixForm) fixForm[g.slice(1)] = d.v;
       else if (form) { form[g] = d.v; if (g === 'cat') form._catTouched = true; if (g === 'excl') { var eh = $('exclHelp'); if (eh) eh.hidden = d.v !== '1'; } }
       Array.prototype.forEach.call(el.parentNode.children, function (c) { c.classList.toggle('on', c === el); });
+      if (form) alForm();
       return;
     }
     if (d.catdel) { var p = d.catdel.split(':'), arr = S.cats[p[0]]; if (arr.length <= 1) { toast('분류는 하나 이상 있어야 합니다'); return; } arr.splice(+p[1], 1); touchMeta(); save(); render(); syncSoon(); return; }
