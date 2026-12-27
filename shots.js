@@ -32,8 +32,8 @@
 
   function findDate(text, now) {
     var m, y, mo, d, n = new Date(now);
-    if (/오늘/.test(text) && text.length < 12) return new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-    if (/어제/.test(text) && text.length < 12) return new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).getTime();
+    if (/(^|[\s(·])오늘(?=$|[\s·,()|\d])/.test(text) && text.length < 12)   /* 「오늘의집」은 날짜가 아니다 */ return new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+    if (/(^|[\s(·])어제(?=$|[\s·,()|\d])/.test(text) && text.length < 12) return new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).getTime();
     if ((m = text.match(/(20\d{2}|\d{2})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})(?!\d)/))) { y = +m[1]; if (y < 100) y += 2000; mo = +m[2]; d = +m[3]; }
     else if ((m = text.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) { mo = +m[1]; d = +m[2]; }
     else if ((m = text.match(/(?:^|[^\d.,:])(\d{1,2})\s*[.\/]\s*(\d{1,2})(?![\d,:]|\s*[.\/]\s*\d)/))) { mo = +m[1]; d = +m[2]; }
@@ -178,7 +178,7 @@
       if (lines.some(function (y) { return y.amt && !y.bal && !SKIP.test(y.t) && !isTot(y) && y.top > c.x.b && (!nx || y.b < nx.x.top + 4); })) fed++;
     });
     if (withT.length && fed && fed >= (withT.length - 1) * 0.5) withT.forEach(function (c) { c.x.sure = true; c.x.hdate = c.date; c.x.sums = c.sums; c.tots.forEach(function (y) { y.tot = true; }); });
-    if (cand.length) cand.forEach(function (c) { if (!c.sums.length && !c.tots.length && lines.some(function (y) { return y.sure; })) { c.x.sure = true; c.x.hdate = c.date; c.x.sums = []; } });
+    if (cand.length) cand.forEach(function (c) { if (!c.sums.length && !c.tots.length && lines.some(function (y) { return y.sure && Math.abs(y.l - c.x.l) < W * 0.04; })) { c.x.sure = true; c.x.hdate = c.date; c.x.sums = []; } });
     /* 「3건  -14,100원」처럼 건수와 함께 적힌 금액은 어디에 있든 합계다. 바로 위 머리글의 합계로 친다. */
     lines.forEach(function (y) {
       if (!y.amt || y.tot || y.sure) return;
@@ -242,7 +242,7 @@
     var m = x.t.match(/^\s*(?:(\d{1,2})\s*월\s*)?(\d{1,2})\s*(\S?)\s*\(?\s*(\S)\s*(요\s*일|\S일|요\S)(?=$|[\s)·•,\d+\-−–])/);
     if (!m) return null;
     var known = '월화수목금토일'.indexOf(m[4]) >= 0;
-    if (!known && !/^요\s*일$/.test(m[5])) return null;
+    if (!/^요\s*일$/.test(m[5]) && !(known && m[3] === '일')) return null;   /* 「3월생일」 같은 메모를 날짜로 보지 않는다 */
     if (/[가-힣A-Za-z]{2}/.test(x.t.slice(m[0].length).replace(HEAD_WORDS, ' ').replace(/원/g, ''))) return null;
     var days = [+m[2]], mon = m[1] ? +m[1] : 0, date = 0;
     if (m[2].length === 2 && m[3] !== '일') days.push(+m[2].charAt(0));   /* 「2일」을 「22」로 읽음 */

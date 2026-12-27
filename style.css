@@ -480,3 +480,5 @@ input.t, textarea.t { border-width: 1px; border-color: var(--line); }
 .m3 { padding: 10px 0; border-top: 1px solid var(--line); }
 .m3 > span { display: block; font-size: 15px; font-weight: 600; margin-bottom: 6px; } .m3 small { font-weight: 400; font-size: 13px; color: var(--sub); margin-left: 8px; }
 .li.tdy button { flex: none; width: auto; height: auto; white-space: nowrap; min-height: 40px; padding: 8px 12px; margin-left: 6px; border-radius: 12px; background: var(--field); color: var(--ink); font-size: 14px; font-weight: 600; }
+/* 소비 분석: 그림과 글 사이 */
+.ins > .ico + p { margin-left: 12px; }

@@ -170,7 +170,10 @@
     return o;
   }
   function applyMeta(S, M) {
-    if (!eq(S.people, M.people) && okPeople(M.people)) { var i = S.people.indexOf(S.me); S.people = M.people; S.me = M.people[i < 0 ? 0 : i]; }
+    if (!eq(S.people, M.people) && okPeople(M.people)) { var i = S.people.indexOf(S.me);
+      /* 다른 기기에서 이름을 바꿨다. 옛 이름으로 적힌 내역을 새 이름으로 옮길 수 있게 적어 둔다(app.js 의 fixWho). */
+      S.people.forEach(function (o, k) { var n = M.people[k]; if (o !== n) { S.was = S.was || {}; S.was[o] = n; } });
+      S.people = M.people; S.me = M.people[i < 0 ? 0 : i]; }
     S.cats = M.cats; S.fixed = M.fixed; S.startDay = M.startDay || S.startDay; S.catBudget = M.catBudget; S.rules = M.rules; S.fixes = M.fixes;
     S.catMap = M.catMap; S.imp = M.imp; S.ver = M.ver; S.budget = M.budget || 0;
   }
