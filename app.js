@@ -19,6 +19,13 @@
     ['아이·교육', '📚'], ['반려동물', '🐾'], ['경조사·선물', '🎁'], ['저축·투자', '🏦'], ['대출·이자', '💳'], ['이체·송금', '🔁'],
     ['현금 인출', '🏧'], ['기타', '💸']];
   var DEF_IN = [['급여', '💰'], ['부수입', '🧾'], ['용돈', '🎀'], ['환급', '↩️'], ['이자', '📈'], ['기타수입', '🪙']];
+  var pictureNames = {
+    '🛒': 'grocery', '🍚': 'meal', '☕': 'cafe', '🏪': 'store', '🍺': 'drinks', '🚌': 'bus',
+    '🧴': 'shopping', '👕': 'clothes', '💊': 'health', '🏠': 'house', '🎬': 'cinema', '✈️': 'travel',
+    '📚': 'books', '🐾': 'pet', '🎁': 'gift', '🏦': 'saving', '💳': 'credit', '🔁': 'transfer',
+    '🏧': 'atm', '💸': 'misc', '💰': 'salary', '🧾': 'sidejob', '🎀': 'allowance', '↩️': 'refund',
+    '📈': 'interest', '🪙': 'coin'
+  };
   var OLD_ICON = { '수입': '🪙' };
   var METHODS = ['카드', '현금', '계좌', '삼성페이', '기타'];
   var DAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -143,6 +150,29 @@
     var d = DEF_OUT.concat(DEF_IN);
     for (var j = 0; j < d.length; j++) if (d[j][0] === cat) return d[j][1];
     return OLD_ICON[cat] || '💸';
+  }
+
+  /* SVG 그림틀은 작은 분류 칩과 큰 삽화에서 같은 PNG를 비율 그대로 표시한다. */
+  function picture(file, cls, fallback) {
+    return '<svg class="' + cls + '" aria-hidden="true" focusable="false" data-fallback="' + esc(fallback || '') + '">' +
+      '<image href="' + file + '.png" width="100%" height="100%"/></svg>';
+  }
+  document.addEventListener('error', function (event) {
+    var frame = event.target.parentNode;
+    if (event.target.localName === 'image' && frame && frame.hasAttribute('data-fallback')) {
+      frame.replaceWith(document.createTextNode(frame.getAttribute('data-fallback')));
+    }
+  }, true);
+  function catPicture(cat, type, glyph) {
+    var side = type === 'in' ? S.cats.in : type === 'out' ? S.cats.out : allCats();
+    var pair = side.find(function (c) { return c[0] === cat; });
+    if (!pair) return esc(glyph || icon(cat));
+    var defs = S.cats.in.indexOf(pair) >= 0 ? DEF_IN : DEF_OUT;
+    var mark = pair[1];
+    if (defs.some(function (c) { return c[0] === cat && c[1] === mark; }) && pictureNames[mark]) {
+      return picture('ic-' + pictureNames[mark], 'cat-picture', mark);
+    }
+    return esc(mark);
   }
 
   var toastT = 0, toastFn = null;
@@ -525,7 +555,7 @@
       var tags = (it.dup ? '<span class="tag dup">이미 있음</span>' : '') + (it.tr ? '<span class="tag fix">이체</span>' : '') + (it.noAmt ? '<span class="tag dup">금액 못 읽음</span>' : it.sumFix ? '<span class="tag fix">금액 확인</span>' : s && !s.ok ? '<span class="tag dup">합계 확인</span>' : '');
       h += '<div class="tx shot' + (it.on ? ' on' : '') + '"><button class="pick" data-shot="' + i + '"><div class="chk">' + (it.on ? '✓' : '') + '</div><div class="mid">' +
         (tags ? '<div class="name tg"><span class="nm">' + esc(t.memo) + '</span>' + tags + '</div>' : '<div class="name">' + esc(t.memo) + '</div>') + '<div class="meta">' +
-        (d.getMonth() + 1) + '월 ' + d.getDate() + '일(' + DAYS[d.getDay()] + ')' + (t.nt ? '' : ' ' + hm(t.ts)) + (it.noDate && !it.dateSet ? ' <b class="neg">날짜 못 읽음</b>' : it.guess ? ' (날짜 짐작)' : '') + ' · ' + (icon(t.cat) === '💸' && NEWICON[t.cat] ? NEWICON[t.cat] : icon(t.cat)) + ' ' + esc(t.cat) + ' · ' + esc(t.method) +
+        (d.getMonth() + 1) + '월 ' + d.getDate() + '일(' + DAYS[d.getDay()] + ')' + (t.nt ? '' : ' ' + hm(t.ts)) + (it.noDate && !it.dateSet ? ' <b class="neg">날짜 못 읽음</b>' : it.guess ? ' (날짜 짐작)' : '') + ' · ' + catPicture(t.cat, t.type || 'out', icon(t.cat) === '💸' ? NEWICON[t.cat] : '') + ' ' + esc(t.cat) + ' · ' + esc(t.method) +
         '</div></div><div class="amt ' + (t.type === 'in' ? 'in' : 'out') + '">' + (it.noAmt ? '?' : (t.type === 'in' ? '+' : '') + won(t.amount)) + '원</div></button><button class="pen" data-do="shotedit:' + i + '" aria-label="고치기">✎</button></div>';
     });
     if (only && !shown) h = '<p class="help" style="padding:14px 16px">확인할 것이 없습니다.</p>';
@@ -674,7 +704,7 @@
     var cls = t.type === 'in' ? 'in' : t.amount < 0 ? 'neg' : 'out';
     var amt = t.type === 'in' ? '+' + won(t.amount) : t.amount < 0 ? '취소 ' + won(-t.amount) : won(t.amount);
     var tag = (t.auto ? '<span class="tag">자동</span>' : '') + (t.fix ? '<span class="tag fix">고정</span>' : '') + (t.x ? '<span class="tag off">합계 제외</span>' : '');
-    return '<button class="tx' + (t.x ? ' xcl' : '') + (!extra && sel && sel[t.id] ? ' sel' : '') + '" ' + (extra || 'data-id="' + esc(t.id) + '"') + '><div class="ico">' + icon(t.cat) + '</div><div class="mid">' + (tag ? '<div class="name tg"><span class="nm">' + esc(t.memo || t.cat) + '</span>' + tag + '</div>' : '<div class="name">' + esc(t.memo || t.cat) + '</div>') + '<div class="meta">' +
+    return '<button class="tx' + (t.x ? ' xcl' : '') + (!extra && sel && sel[t.id] ? ' sel' : '') + '" ' + (extra || 'data-id="' + esc(t.id) + '"') + '><div class="ico">' + catPicture(t.cat, t.type || 'out') + '</div><div class="mid">' + (tag ? '<div class="name tg"><span class="nm">' + esc(t.memo || t.cat) + '</span>' + tag + '</div>' : '<div class="name">' + esc(t.memo || t.cat) + '</div>') + '<div class="meta">' +
       esc(t.who) + ' · ' + esc(t.method) + (t.card ? '(' + esc(t.card) + ')' : '') + ' · ' + esc(t.cat) + (t.fix || t.nt ? '' : ' · ' + hm(t.ts)) + '</div></div><div class="amt ' + cls + '">' + amt + '원</div></button>';
   }
   function groups(list, full) {
@@ -712,11 +742,11 @@
   function whoChips(withType) {
     return '<div class="chips scroll">' + ['전체'].concat(S.people).map(function (p) { return '<button class="chip' + (who === p ? ' on' : '') + '" data-who="' + esc(p) + '">' + esc(p) + '</button>'; }).join('') +
       (withType ? '<i class="vsep"></i><button class="chip' + (typeF === 'out' ? ' on' : '') + '" data-do="typef:out">나간 돈만</button><button class="chip' + (typeF === 'in' ? ' on' : '') + '" data-do="typef:in">들어온 돈만</button>' : '') +
-      (catF ? '<button class="chip on" data-act="clearcat">' + icon(catF) + ' ' + esc(catF) + ' ✕</button>' : '') + '</div>';
+      (catF ? '<button class="chip on" data-act="clearcat">' + catPicture(catF, typeF) + ' ' + esc(catF) + ' ✕</button>' : '') + '</div>';
   }
   function hero(list, s) {
-    var now = isNow(cur), r = range(cur), h = '<div class="card hero"><div class="lbl">' + (cur.m + 1) + '월에 ' + (who === '전체' ? '우리가' : esc(who) + iga(who)) + ' 쓴 돈</div>';
-    h += '<div class="big' + (String(Math.round(s.out)).length > 8 ? ' sm' : '') + '">' + won(s.out) + '<small>원</small></div>';
+    var now = isNow(cur), r = range(cur), h = '<div class="card hero ledger-hero"><div class="ledger-head">' + picture('art-home', 'river-scene') + '<div class="ledger-total"><div class="lbl">' + (cur.m + 1) + '월에 ' + (who === '전체' ? '우리가' : esc(who) + iga(who)) + ' 쓴 돈</div>';
+    h += '<div class="big' + (String(Math.round(s.out)).length > 8 ? ' sm' : '') + '">' + won(s.out) + '<small>원</small></div></div></div>';
     if (S.budget > 0 && who === '전체') {
       var left = S.budget - s.out, pct = Math.max(0, Math.min(100, s.out / S.budget * 100));
       h += '<div class="bar' + (left < 0 ? ' over' : pct >= 80 ? ' warn' : '') + '"><i style="width:' + pct + '%"></i></div>';
@@ -764,7 +794,7 @@
     var h = '';
     keys.slice(0, limit || 99).forEach(function (k, i) {
       var b = S.catBudget[k] || 0, pct = b ? Math.min(100, by[k] / b * 100) : by[k] / total * 100;
-      h += '<button class="leg" data-cat="' + esc(k) + '"><span class="ico">' + icon(k) + (limit ? '' : '<i style="background:' + (i < 7 ? PALETTE[i] : '#9aa7a0') + '"></i>') + '</span><span class="ln"><b>' + esc(k) + '</b>' +
+      h += '<button class="leg" data-cat="' + esc(k) + '"><span class="ico">' + catPicture(k, 'out') + (limit ? '' : '<i style="background:' + (i < 7 ? PALETTE[i] : '#9aa7a0') + '"></i>') + '</span><span class="ln"><b>' + esc(k) + '</b>' +
         '<small>' + (b ? '예산 ' + man(b) + '원 중 ' + Math.round(by[k] / b * 100) + '%' : Math.round(by[k] / total * 100) + '% · ' + cnt[k] + '건') + '</small>' +
         '<span class="mini' + (b && by[k] > b ? ' over' : b && by[k] > b * 0.8 ? ' warn' : '') + '"><u style="width:' + pct + '%"></u></span></span>' +
         '<span class="lv">' + won(by[k]) + '원</span><span class="go">›</span></button>';
@@ -788,10 +818,10 @@
     var o = 0, inn = 0;
     up.forEach(function (u) { if (u.f.type === 'in') inn += u.f.amount; else o += u.f.amount; });
     var h = '<div class="card"><h3>이번 달에 더 오갈 돈<small>' + (o ? '<span class="nb">나갈 돈 ' + won(o) + '원</span>' : '') + (o && inn ? ' · ' : '') + (inn ? '<span class="nb">들어올 돈 ' + won(inn) + '원</span>' : '') + '</small></h3>';
-    up.slice(0, 4).forEach(function (u) { h += '<button class="li" data-do="fixedit:' + u.i + '"><span class="ico sm">' + icon(u.f.cat) + '</span><span class="lt">' + esc(u.f.name) + '<small>' + u.day + '일 · ' + u.left + '일 뒤 · ' + esc(u.f.who) + '</small></span><b class="' + (u.f.type === 'in' ? 'in' : '') + '">' + (u.f.type === 'in' ? '+' : '') + won(u.f.amount) + '원</b></button>'; });
+    up.slice(0, 4).forEach(function (u) { h += '<button class="li" data-do="fixedit:' + u.i + '"><span class="ico sm">' + catPicture(u.f.cat, u.f.type || 'out') + '</span><span class="lt">' + esc(u.f.name) + '<small>' + u.day + '일 · ' + u.left + '일 뒤 · ' + esc(u.f.who) + '</small></span><b class="' + (u.f.type === 'in' ? 'in' : '') + '">' + (u.f.type === 'in' ? '+' : '') + won(u.f.amount) + '원</b></button>'; });
     return h + (up.length > 4 ? '<p class="help">그 밖에 ' + (up.length - 4) + '건이 더 있습니다. 설정의 「매달 오가는 돈」에서 모두 봅니다.</p>' : '') + '</div>';
   }
-  function emptyBox(msg) { return '<div class="empty">' + msg + '<div class="rowbtn mid"><button class="btn" data-act="addone">직접 적기</button><button class="btn ghost" data-do="addmenu">캡처 · 파일로 넣기</button></div></div>'; }
+  function emptyBox(msg) { return '<div class="empty">' + picture('art-empty', 'empty-scene') + msg + '<div class="rowbtn mid"><button class="btn" data-act="addone">직접 적기</button><button class="btn ghost" data-do="addmenu">캡처 · 파일로 넣기</button></div></div>'; }
   function viewList() {
     var h = '';
     if (searching) {
@@ -829,7 +859,7 @@
       if (dm) { var d = new Date(t.ts); return d.getMonth() + 1 === +dm[1] && d.getDate() === +dm[2]; }
       return (t.memo + ' ' + t.cat + ' ' + t.who + ' ' + t.method + ' ' + (t.card || '') + ' ' + (t.shop || '')).toLowerCase().indexOf(k) >= 0 || (isNum && String(Math.abs(t.amount)).indexOf(kn) >= 0);
     }).sort(function (a, b) { return b.ts - a.ts; });
-    if (!list.length) return '<div class="empty">찾는 내역이 없습니다.' + (searchScope === 'month' ? '<br>위에서 「모든 달에서」를 눌러 보세요.' : '') + '</div>';
+    if (!list.length) return '<div class="empty">' + picture('art-search', 'empty-scene') + '찾는 내역이 없습니다.' + (searchScope === 'month' ? '<br>위에서 「모든 달에서」를 눌러 보세요.' : '') + '</div>';
     var s = sums(list);
     return '<div class="day"><span>' + list.length + '건</span><span>' + (s.out ? '-' + won(s.out) + '원' : '') + (s.inn ? ' +' + won(s.inn) + '원' : '') + '</span></div>' + groups(list.slice(0, resLimit), true) +
       (list.length > resLimit ? '<button class="more card" data-do="resmore">아래에 ' + (list.length - resLimit) + '건 더 있습니다 · 더 보기</button>' : '');
@@ -1023,7 +1053,7 @@
     var list = shown.filter(function (t) { return !t.x && mine(t); }), other = shown.filter(function (t) { return !t.x && !mine(t); }).reduce(function (a, t) { return a + t.amount; }, 0);
     var total = list.reduce(function (a, t) { return a + t.amount; }, 0), whole = sums(all), base = isIn ? whole.inn : whole.out, now = isNow(cur), r = range(cur);
     var h = '<button class="back" data-act="detailoff">‹ 돌아가기</button>' + whoChips();
-    h += '<div class="card hero"><div class="chead"><span class="ico lg">' + icon(cat) + '</span><div><div class="lbl">' + (cur.m + 1) + '월 ' + esc(cat) + '</div><div class="big" style="margin:0">' + won(total) + '<small>원</small></div></div></div>';
+    h += '<div class="card hero"><div class="chead"><span class="ico lg">' + catPicture(cat, isIn ? 'in' : 'out') + '</span><div><div class="lbl">' + (cur.m + 1) + '월 ' + esc(cat) + '</div><div class="big" style="margin:0">' + won(total) + '<small>원</small></div></div></div>';
     h += '<div class="cmp">' + list.length + '건' + (base > 0 && total > 0 ? ' · ' + (isIn ? '들어온 돈' : '전체 지출') + '의 <b>' + Math.round(total / base * 100) + '%</b>' : '') + (list.length ? ' · 한 번에 평균 ' + won(total / list.length) + '원' : '') + (other > 0 ? '<br>' + (isIn ? '같은 이름으로 나간 돈 ' : '같은 이름으로 들어온 돈 ') + won(other) + '원은 따로' : '') + '</div>';
     var prev = shift(cur, -1), pr = range(prev), pv = inPeriod(prev, now ? pr[0] + (Date.now() - r[0]) : pr[1]).filter(mine).reduce(function (a, t) { return a + t.amount; }, 0);
     if (pv > 0 || total > 0) { var df = total - pv; if (pv > 0 && df !== 0) h += '<div class="pill ' + ((df > 0) === isIn ? 'good' : 'neg') + '">지난달' + (now ? ' 이맘때' : '') + '보다 ' + won(Math.abs(df)) + '원 ' + (df > 0 ? '늘었음' : '줄었음') + '</div>'; else if (!pv) h += '<div class="pill">지난달' + (now ? ' 이맘때' : '') + '에는 없던 지출</div>'; }
@@ -1083,7 +1113,7 @@
     }
     if (!calDay) return h + '<div class="empty">날짜를 누르면 그날 내역이 나옵니다.</div>' + tail;
     var dl = list.filter(function (t) { return day0(t.ts) === calDay; }).sort(function (a, b) { return b.ts - a.ts; }), cd = new Date(calDay), dh = '';
-    if (fx[calDay]) dh = '<div class="day"><span>' + (cd.getMonth() + 1) + '월 ' + cd.getDate() + '일에 들어갈 고정 내역</span><span></span></div><div class="grp">' + fx[calDay].map(function (u) { return '<button class="tx xcl" data-do="fixedit:' + u.i + '"><div class="ico">' + icon(u.f.cat) + '</div><div class="mid"><div class="name">' + esc(u.f.name) + '<span class="tag fix">고정</span></div><div class="meta">' + esc(u.f.who) + ' · ' + esc(u.f.method) + ' · 그날 저절로 들어갑니다</div></div><div class="amt ' + (u.f.type === 'in' ? 'in' : 'out') + '">' + (u.f.type === 'in' ? '+' : '') + won(u.f.amount) + '원</div></button>'; }).join('') + '</div>';
+    if (fx[calDay]) dh = '<div class="day"><span>' + (cd.getMonth() + 1) + '월 ' + cd.getDate() + '일에 들어갈 고정 내역</span><span></span></div><div class="grp">' + fx[calDay].map(function (u) { return '<button class="tx xcl" data-do="fixedit:' + u.i + '"><div class="ico">' + catPicture(u.f.cat, u.f.type || 'out') + '</div><div class="mid"><div class="name">' + esc(u.f.name) + '<span class="tag fix">고정</span></div><div class="meta">' + esc(u.f.who) + ' · ' + esc(u.f.method) + ' · 그날 저절로 들어갑니다</div></div><div class="amt ' + (u.f.type === 'in' ? 'in' : 'out') + '">' + (u.f.type === 'in' ? '+' : '') + won(u.f.amount) + '원</div></button>'; }).join('') + '</div>';
     if (!dl.length) return h + dh + '<div class="empty">' + (cd.getMonth() + 1) + '월 ' + cd.getDate() + '일에는 적힌 내역이 없습니다.<br>아래 ＋ 단추를 누르면 이 날짜로 적습니다.</div>' + tail;
     return h + dh + groups(dl) + tail;
   }
@@ -1171,7 +1201,7 @@
     var top5 = list.filter(function (t) { return t.amount > 0; }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, 5);
     if (top5.length >= 3) {
       h += '<div class="card"><h3>크게 쓴 것<small>눌러서 고치기</small></h3>';
-      top5.forEach(function (t) { var d = new Date(t.ts); h += '<button class="li" data-id="' + esc(t.id) + '"><span class="ico sm">' + icon(t.cat) + '</span><span class="lt">' + esc(t.memo || t.cat) + '<small>' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 · ' + esc(t.cat) + ' · ' + esc(t.who) + '</small></span><b>' + won(t.amount) + '원</b></button>'; });
+      top5.forEach(function (t) { var d = new Date(t.ts); h += '<button class="li" data-id="' + esc(t.id) + '"><span class="ico sm">' + catPicture(t.cat, t.type || 'out') + '</span><span class="lt">' + esc(t.memo || t.cat) + '<small>' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 · ' + esc(t.cat) + ' · ' + esc(t.who) + '</small></span><b>' + won(t.amount) + '원</b></button>'; });
       h += '</div>';
     }
     var nowM = isNow(cur), pr = range(shift(cur, -1)), pc = {}, pTot = 0;
@@ -1179,7 +1209,7 @@
     if (pTot > 0) {
       var ck = Object.keys(byCat).concat(Object.keys(pc)).filter(function (k, i, a) { return a.indexOf(k) === i; }).sort(function (a, b) { return Math.max(byCat[b] || 0, pc[b] || 0) - Math.max(byCat[a] || 0, pc[a] || 0); }).slice(0, 6);
       h += '<div class="card"><h3>지난달과 견주기<small>' + (nowM ? '지난달 이맘때까지' : '지난달 전체') + '</small></h3><div class="vs head"><span></span><span>지난달</span><span>이번 달</span><span>차이</span></div>';
-      ck.forEach(function (k) { var a = pc[k] || 0, b = byCat[k] || 0, d = b - a; h += '<button class="vs" data-cat="' + esc(k) + '"><span><span class="em">' + icon(k) + ' </span>' + esc(k) + '</span><span>' + man(a) + '</span><span><b>' + man(b) + '</b></span><span class="' + (d > 0 ? 'neg' : d < 0 ? 'good' : '') + '">' + (d > 0 ? '▲' : d < 0 ? '▼' : '') + man(Math.abs(d)) + '</span></button>'; });
+      ck.forEach(function (k) { var a = pc[k] || 0, b = byCat[k] || 0, d = b - a; h += '<button class="vs" data-cat="' + esc(k) + '"><span><span class="em">' + catPicture(k, 'out') + ' </span>' + esc(k) + '</span><span>' + man(a) + '</span><span><b>' + man(b) + '</b></span><span class="' + (d > 0 ? 'neg' : d < 0 ? 'good' : '') + '">' + (d > 0 ? '▲' : d < 0 ? '▼' : '') + man(Math.abs(d)) + '</span></button>'; });
       var dt = total - pTot;
       h += '<div class="vs foot"><span>모두</span><span>' + man(pTot) + '</span><span><b>' + man(total) + '</b></span><span class="' + (dt > 0 ? 'neg' : dt < 0 ? 'good' : '') + '">' + (dt > 0 ? '▲' : dt < 0 ? '▼' : '') + man(Math.abs(dt)) + '</span></div></div>';
     }
@@ -1228,14 +1258,14 @@
 
     h += '<div class="card" id="sec-fixed"><h3>매달 오가는 돈 (고정 지출 · 수입)</h3>';
     if (!S.fixed.length) h += '<p class="help">월세, 보험, 통신비처럼 매달 같은 날 나가는 돈이나 월급처럼 들어오는 돈을 적어 두면 그날 저절로 내역에 들어갑니다.</p>';
-    S.fixed.forEach(function (f, i) { h += '<button class="li' + (f.off ? ' dim' : '') + '" data-do="fixedit:' + i + '"><span class="ico sm">' + icon(f.cat) + '</span><span class="lt">' + esc(f.name) + (f.off ? ' (멈춤)' : '') + '<small>매달 ' + f.day + '일 · ' + esc(f.who) + ' · ' + esc(f.method) + '</small></span><b class="' + (f.type === 'in' ? 'in' : '') + '">' + (f.type === 'in' ? '+' : '') + won(f.amount) + '원</b><span class="go">›</span></button>'; });
+    S.fixed.forEach(function (f, i) { h += '<button class="li' + (f.off ? ' dim' : '') + '" data-do="fixedit:' + i + '"><span class="ico sm">' + catPicture(f.cat, f.type || 'out') + '</span><span class="lt">' + esc(f.name) + (f.off ? ' (멈춤)' : '') + '<small>매달 ' + f.day + '일 · ' + esc(f.who) + ' · ' + esc(f.method) + '</small></span><b class="' + (f.type === 'in' ? 'in' : '') + '">' + (f.type === 'in' ? '+' : '') + won(f.amount) + '원</b><span class="go">›</span></button>'; });
     if (S.fixed.length) { var fo2 = 0, fi2 = 0; S.fixed.forEach(function (f) { if (f.off) return; if (f.type === 'in') fi2 += f.amount; else fo2 += f.amount; }); h += '<p class="help">매달 나가는 돈 <b>' + won(fo2) + '원</b>' + (fi2 ? ' · 들어오는 돈 <b>' + won(fi2) + '원</b>' : '') + ' · 눌러서 고칩니다.</p>'; }
     var hints = fixedHints();
     if (hints.length) h += '<label class="f">매달 나가는 것 같은 지출 (달마다 비슷한 날, 비슷한 금액)</label><div class="chips">' + hints.map(function (x, i) { return '<span class="chip ed"><span data-do="fixhint:' + i + '">' + esc(x.name) + ' ' + won(x.amount) + '원 ＋</span><button data-do="hintoff:' + esc(x.name) + '" aria-label="숨기기">✕</button></span>'; }).join('') + '</div>';
     h += '<div class="rowbtn"><button class="btn ghost" data-act="fixadd">＋ 더하기</button></div></div>';
 
-    h += '<div class="card" id="sec-cats"><h3>분류 고치기</h3><label class="f">나간 돈</label><div class="chips">' + S.cats.out.map(function (c, i) { return '<button class="chip" data-do="catedit:out:' + i + '">' + c[1] + ' ' + esc(c[0]) + '</button>'; }).join('') + '</div>' +
-      '<label class="f">들어온 돈</label><div class="chips">' + S.cats.in.map(function (c, i) { return '<button class="chip" data-do="catedit:in:' + i + '">' + c[1] + ' ' + esc(c[0]) + '</button>'; }).join('') + '</div>' +
+    h += '<div class="card" id="sec-cats"><h3>분류 고치기</h3><label class="f">나간 돈</label><div class="chips">' + S.cats.out.map(function (c, i) { return '<button class="chip" data-do="catedit:out:' + i + '">' + catPicture(c[0], 'out', c[1]) + ' ' + esc(c[0]) + '</button>'; }).join('') + '</div>' +
+      '<label class="f">들어온 돈</label><div class="chips">' + S.cats.in.map(function (c, i) { return '<button class="chip" data-do="catedit:in:' + i + '">' + catPicture(c[0], 'in', c[1]) + ' ' + esc(c[0]) + '</button>'; }).join('') + '</div>' +
       (catMapList().length ? '<label class="f">합쳐 둔 분류 (넣을 때 이렇게 바꿉니다)</label><div class="chips" id="catMaps">' + catMapList().map(function (m) { return '<span class="chip ed"><span>' + esc(m.from) + ' → ' + esc(m.to) + '</span><button data-do="mapoff:' + esc(m.key) + '" aria-label="그만두기">✕</button></span>'; }).join('') + '</div>' : '') +
       '<label class="f">새 분류 더하기</label><div class="row2"><input class="t" id="cIcon" maxlength="4" placeholder="그림" style="flex:0 0 38%"><input class="t" id="cName" maxlength="10" placeholder="이름 (예: 낚시)"></div>' +
       '<div class="rowbtn"><button class="btn ghost" data-act="catadd-out">나간 돈에 더하기</button><button class="btn ghost" data-act="catadd-in">들어온 돈에 더하기</button><button class="btn ghost" data-act="catreset">처음대로</button></div>' +
@@ -1268,7 +1298,7 @@
     var rk = Object.keys(S.rules);
     if (rk.length) {
       h += '<label class="f">가게별로 기억한 분류 (' + rk.length + ')</label>';
-      rk.slice(0, 30).forEach(function (k) { h += '<div class="li"><span class="lt">' + esc(k) + '<small>' + icon(S.rules[k]) + ' ' + esc(S.rules[k]) + '</small></span><button data-ruledel="' + esc(k) + '" aria-label="지우기">✕</button></div>'; });
+      rk.slice(0, 30).forEach(function (k) { h += '<div class="li"><span class="lt">' + esc(k) + '<small>' + catPicture(S.rules[k], 'out') + ' ' + esc(S.rules[k]) + '</small></span><button data-ruledel="' + esc(k) + '" aria-label="지우기">✕</button></div>'; });
     }
     h += '<label class="f">알림 글 시험해 보기</label><textarea class="t" id="probe" placeholder="카드사 문자나 알림 글을 붙여 넣어 보세요"></textarea><div class="rowbtn"><button class="btn ghost" data-act="probe">어떻게 읽는지 보기</button></div><div id="probeOut"></div>';
     h += '<label class="f">최근에 받은 돈 관련 알림 (' + S.log.length + ')</label>';
@@ -1279,7 +1309,7 @@
 
     h += '<div class="card" id="sec-look"><h3>화면</h3><label class="f">밝기</label><div class="chips">' + [['auto', '휴대폰 설정대로'], ['light', '밝게'], ['dark', '어둡게']].map(function (o) { return '<button class="chip' + (S.theme === o[0] ? ' on' : '') + '" data-theme-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
       '<label class="f">글자 크기</label><div class="chips">' + ['보통', '크게', '아주 크게'].map(function (x, i) { return '<button class="chip' + (fontLevel() === i ? ' on' : '') + '" data-do="font:' + i + '">' + x + '</button>'; }).join('') + '</div>' +
-      '<label class="f">강조색</label><div class="chips">' + Object.keys(ACCENTS).map(function (k) { var a = ACCENTS[k]; return '<button class="chip' + ((S.accent || 'green') === k ? ' on' : '') + '" data-do="accent:' + k + '"><i class="sw" style="background:' + (a ? a.l[1] : '#12b76a') + '"></i>' + (a ? a.n : '초록') + '</button>'; }).join('') + '</div></div>';
+      '<label class="f">강조색</label><div class="chips">' + Object.keys(ACCENTS).map(function (k) { var a = ACCENTS[k]; return '<button class="chip' + ((S.accent || 'green') === k ? ' on' : '') + '" data-do="accent:' + k + '"><i class="sw" style="background:' + (a ? a.l[1] : 'var(--swatch-green)') + '"></i>' + (a ? a.n : '초록') + '</button>'; }).join('') + '</div></div>';
 
     h += '<div class="card" id="sec-keep"><h3>내보내기와 보관</h3><p class="help">표(CSV)는 엑셀에서 열 수 있습니다. 보관 파일은 모든 내역과 설정을 담은 파일이며, 저장할 곳(내 파일 · 드라이브)을 고르는 화면이 열립니다.</p>' +
       '<div class="rowbtn"><button class="btn ghost" data-act="csv">표로 내보내기 (전체)</button><button class="btn ghost" data-act="csvmonth">' + (cur.m + 1) + '월만 표로</button></div>' +
@@ -1351,8 +1381,8 @@
   function closeSheet() { $('sheet').hidden = true; $('scrim').hidden = true; form = null; fixForm = null; }
   function chipRow(group, items, sel) {
     return '<div class="chips" data-g="' + group + '">' + items.map(function (it) {
-      var v = Array.isArray(it) ? it[0] : it, label = Array.isArray(it) ? it[1] + ' ' + it[0] : it;
-      return '<button class="chip' + (v === sel ? ' on' : '') + '" data-v="' + esc(v) + '">' + esc(label) + '</button>';
+      var v = Array.isArray(it) ? it[0] : it, label = Array.isArray(it) ? catPicture(v, group === 'xcat' ? fixForm.type : form.type, it[1]) + ' ' + esc(v) : esc(it);
+      return '<button class="chip' + (v === sel ? ' on' : '') + '" data-v="' + esc(v) + '">' + label + '</button>';
     }).join('') + '</div>';
   }
   function catsFor(type, sel) {
@@ -1539,7 +1569,7 @@
     openSheet('<h2>둘로 나누기<button data-act="close" aria-label="닫기">×</button></h2><p class="help">「' + esc(t.memo || t.cat) + '」 ' + won(t.amount) + '원에서 일부를 떼어 다른 분류로 적습니다. 예: 마트에서 산 것 가운데 생활용품만 따로.</p>' +
       '<label class="f">떼어 낼 금액</label><div class="amount"><input id="spAmt" inputmode="numeric" placeholder="0"><span>원</span></div>' +
       '<label class="f">떼어 낸 것의 이름</label><input class="t" id="spMemo" maxlength="40" value="' + esc(t.memo) + '">' +
-      '<label class="f">떼어 낸 것의 분류</label><div class="chips">' + catsFor(t.type, t.cat).map(function (c) { return '<button class="chip' + (c[0] === t.cat ? ' on' : '') + '" data-do="splitcat:' + esc(c[0]) + '">' + c[1] + ' ' + esc(c[0]) + '</button>'; }).join('') + '</div>' +
+      '<label class="f">떼어 낸 것의 분류</label><div class="chips">' + catsFor(t.type, t.cat).map(function (c) { return '<button class="chip' + (c[0] === t.cat ? ' on' : '') + '" data-do="splitcat:' + esc(c[0]) + '">' + catPicture(c[0], t.type, c[1]) + ' ' + esc(c[0]) + '</button>'; }).join('') + '</div>' +
       '<div class="rowbtn"><button class="btn wide" data-do="splitsave">나누기</button></div>');
     setTimeout(function () { var a = $('spAmt'); if (a) a.focus(); }, 60);
   };
@@ -1591,7 +1621,7 @@
   ACT.selchange = function () {
     var ids = selIds(); if (!ids.length) return;
     var list = S.tx.filter(function (x) { return sel[x.id] && !x.d; }), allIn = list.every(function (t) { return t.type === 'in'; }), allOut = list.every(function (t) { return t.type !== 'in'; });
-    var chips = function (name, items) { return '<div class="chips">' + items.map(function (it) { var v = Array.isArray(it) ? it[0] : it; return '<button class="chip" data-do="' + name + ':' + esc(v) + '">' + (Array.isArray(it) ? it[1] + ' ' : '') + esc(v) + '</button>'; }).join('') + '</div>'; };
+    var chips = function (name, items) { return '<div class="chips">' + items.map(function (it) { var v = Array.isArray(it) ? it[0] : it; return '<button class="chip" data-do="' + name + ':' + esc(v) + '">' + (Array.isArray(it) ? catPicture(v, allIn ? 'in' : 'out', it[1]) + ' ' : '') + esc(v) + '</button>'; }).join('') + '</div>'; };
     openSheet('<h2>고른 ' + ids.length + '건 바꾸기<button data-act="close" aria-label="닫기">×</button></h2><p class="help">바꿀 것을 누르면 고른 내역에 한꺼번에 들어갑니다. 바꾼 뒤 바로 되돌릴 수 있습니다.</p>' +
       '<label class="f">분류</label>' + (allIn || allOut ? chips('selcat', allIn ? S.cats.in : S.cats.out) : '<p class="help">나간 돈과 들어온 돈을 섞어 골라서 분류는 한꺼번에 바꿀 수 없습니다.</p>') +
       '<label class="f">누가</label>' + chips('selwho', S.people) + '<label class="f">무엇으로</label>' + chips('selmethod', METHODS) +
@@ -1622,7 +1652,7 @@
       '<p class="help">이 분류로 적힌 내역 <b>' + n + '건</b>. 이름을 바꾸면 적힌 내역 · 예산 · 고정 지출도 함께 바뀝니다. 이미 있는 분류 이름으로 바꾸면 두 분류가 합쳐집니다.</p>' +
       '<div class="rowbtn"><button class="btn wide" data-do="catsave">저장</button></div>' +
       '<div class="rowbtn"><button class="btn ghost" style="flex:1" data-do="catup"' + (idx ? '' : ' disabled') + '>앞으로 옮기기</button><button class="btn ghost" style="flex:1" data-do="catdown"' + (idx < S.cats[kind].length - 1 ? '' : ' disabled') + '>뒤로 옮기기</button></div>' +
-      (others.length ? '<label class="f">지우기</label>' + (n ? '<p class="help" style="margin-top:0">적힌 내역 ' + n + '건을 옮길 분류를 고르세요. 고르지 않으면 내역은 지금 이름 그대로 남습니다.</p><div class="chips" id="ceMove">' + others.map(function (x) { return '<button class="chip" data-do="catmove:' + esc(x[0]) + '">' + x[1] + ' ' + esc(x[0]) + '</button>'; }).join('') + '</div>' : '') +
+      (others.length ? '<label class="f">지우기</label>' + (n ? '<p class="help" style="margin-top:0">적힌 내역 ' + n + '건을 옮길 분류를 고르세요. 고르지 않으면 내역은 지금 이름 그대로 남습니다.</p><div class="chips" id="ceMove">' + others.map(function (x) { return '<button class="chip" data-do="catmove:' + esc(x[0]) + '">' + catPicture(x[0], kind, x[1]) + ' ' + esc(x[0]) + '</button>'; }).join('') + '</div>' : '') +
         '<div class="rowbtn"><button class="btn danger wide" data-do="catdel">이 분류 지우기</button></div>' : ''));
   }
   function renameCat(kind, from, to) {
@@ -1740,7 +1770,7 @@
     var h = '<h2>분류마다 예산<button data-act="close" aria-label="닫기">×</button></h2><p class="help">정하고 싶은 분류에만 적으면 됩니다. 비워 두면 예산 없이 둡니다. 정해 두면 첫 화면과 분석에서 얼마나 썼는지 막대로 보여 주고, 80%를 넘으면 알려 줍니다.</p>';
     S.cats.out.forEach(function (c, i) {
       var b = S.catBudget[c[0]] || 0; sum += b;
-      h += '<div class="brow"><span class="ico sm">' + c[1] + '</span><span class="lt">' + esc(c[0]) + '<small>' + (prev[c[0]] ? '지난달 ' + won(prev[c[0]]) + '원' : '지난달 없음') + '</small></span><div class="amount sm"><input id="cb' + i + '" class="cbi" inputmode="numeric" placeholder="없음" value="' + (b ? won(b) : '') + '"><span>원</span></div></div>';
+      h += '<div class="brow"><span class="ico sm">' + catPicture(c[0], 'out', c[1]) + '</span><span class="lt">' + esc(c[0]) + '<small>' + (prev[c[0]] ? '지난달 ' + won(prev[c[0]]) + '원' : '지난달 없음') + '</small></span><div class="amount sm"><input id="cb' + i + '" class="cbi" inputmode="numeric" placeholder="없음" value="' + (b ? won(b) : '') + '"><span>원</span></div></div>';
     });
     h += '<div class="sumline" id="cbSum">분류 예산을 모두 더하면 <b>' + won(sum) + '원</b>' + (S.budget ? ' · 한 달 예산 ' + won(S.budget) + '원' : '') + '</div><div class="rowbtn"><button class="btn wide" data-do="budgetssave">저장</button></div><div class="rowbtn"><button class="btn ghost wide" data-do="budgetsprev">지난달 쓴 만큼으로 채우기</button></div>';
     openSheet(h);
@@ -1837,7 +1867,7 @@
   DO.weblogin = function () { closeSheet(); setTab('set'); var e = $('sEmail'); if (e) e.focus(); };
   function showIntro() {
     if (WEB) { showWebIntro(); return; }
-    openSheet('<h2>영등포에서 살아남기<button data-act="close" aria-label="닫기">×</button></h2><p class="help" style="font-size:15px">둘이 같이 쓰는 가계부입니다. 두 가지만 정하면 바로 쓸 수 있습니다.</p>' +
+    openSheet('<h2>영등포에서 살아남기<button data-act="close" aria-label="닫기">×</button></h2>' + picture('art-intro', 'intro-scene') + '<p class="help" style="font-size:15px">둘이 같이 쓰는 가계부입니다. 두 가지만 정하면 바로 쓸 수 있습니다.</p>' +
       '<label class="f">1. 이 휴대폰을 쓰는 사람</label><div class="chips">' + S.people.map(function (p) { return '<button class="chip' + (S.me === p ? ' on' : '') + '" data-do="introme:' + esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div>' +
       '<label class="f">2. 한 달 예산 (비워 두고 나중에 정해도 됩니다)</label><div class="amount sm"><input id="introBudget" inputmode="numeric" placeholder="예: 2,000,000" value="' + (S.budget ? won(S.budget) : '') + '"><span>원</span></div>' +
       '<label class="f">내역을 넣는 세 가지 방법</label><div class="ins"><span class="ico sm">✏️</span><p><b>직접 적기</b><small>아래 ＋ 단추</small></p></div><div class="ins"><span class="ico sm">🖼️</span><p><b>캡처 · 엑셀로 한꺼번에</b><small>＋ 위의 그림 단추. 카드 · 은행 · 뱅크샐러드 화면이나 파일</small></p></div><div class="ins"><span class="ico sm">🔔</span><p><b>결제 알림으로 저절로</b><small>설정 → 결제 알림 자동 저장</small></p></div>' +
@@ -2042,10 +2072,14 @@
     root.dataset.theme = dark ? 'dark' : 'light';
     root.style.zoom = ['', '1.14', '1.28'][f];
     root.classList.toggle('bigfont', f > 0);
+    root.classList.toggle('accented', !!ac);
     root.classList.toggle('narrow', window.innerWidth / [1, 1.14, 1.28][f] < 300);
     root.classList.toggle('wide', isWide());
     ['--green', '--green2', '--mint', '--ontint', '--good'].forEach(function (k, i) { if (ac) root.style.setProperty(k, (dark ? ac.d : ac.l)[i > 3 ? 0 : i]); else root.style.removeProperty(k); });
-    try { if (N && N.setLook) N.setLook(dark, dark ? '#0f1012' : '#f2f4f6', dark ? '#1a1b20' : '#ffffff'); } catch (e) {}
+    try { if (N && N.setLook) {
+      var colors = getComputedStyle(root);
+      N.setLook(dark, colors.getPropertyValue('--status').trim(), colors.getPropertyValue('--bg').trim());
+    } } catch (e) {}
   }
   function setTab(t) { detail = null; sel = null; if (t !== tab) statsMode = 'm'; tab = t; if (t !== 'list') searching = false; render(); $('view').scrollTop = 0; }
   /* 화면(설정 · 분류 자세히)에 적다 만 글이 있는지. 있으면 저절로 다시 그리지 않는다(30초마다 맞출 때 적던 것이 지워졌다). */
