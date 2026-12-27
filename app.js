@@ -19,12 +19,19 @@
     ['아이·교육', '📚'], ['반려동물', '🐾'], ['경조사·선물', '🎁'], ['저축·투자', '🏦'], ['대출·이자', '💳'], ['이체·송금', '🔁'],
     ['현금 인출', '🏧'], ['기타', '💸']];
   var DEF_IN = [['급여', '💰'], ['부수입', '🧾'], ['용돈', '🎀'], ['환급', '↩️'], ['이자', '📈'], ['기타수입', '🪙']];
+  /* 두 사람이 쓰는 분류. 나간 돈은 생활비 · 고정비 · 용돈 셋이고, 용돈은 누구 것인지 이름과 그림으로 나눈다. */
+  function alName(p) { return '용돈(' + p + ')'; }
+  function isAl(c) { return /^용돈(\s*\(.*\))?$/.test(c || ''); }
+  function cats3(people) {
+    var a = function () { return [[alName(people[0]), '💙'], [alName(people[1]), '💝']]; };
+    return { out: [['생활비', '🛒'], ['고정비', '🏠']].concat(a()), in: [['급여', '💰'], ['부수입', '🧾']].concat(a(), [['기타수입', '🪙']]) };
+  }
   var pictureNames = {
     '🛒': 'grocery', '🍚': 'meal', '☕': 'cafe', '🏪': 'store', '🍺': 'drinks', '🚌': 'bus',
     '🧴': 'shopping', '👕': 'clothes', '💊': 'health', '🏠': 'house', '🎬': 'cinema', '✈️': 'travel',
     '📚': 'books', '🐾': 'pet', '🎁': 'gift', '🏦': 'saving', '💳': 'credit', '🔁': 'transfer',
     '🏧': 'atm', '💸': 'misc', '💰': 'salary', '🧾': 'sidejob', '🎀': 'allowance', '↩️': 'refund',
-    '📈': 'interest', '🪙': 'coin'
+    '📈': 'interest', '🪙': 'coin', '💙': 'allow-a', '💝': 'allow-b'
   };
   var OLD_ICON = { '수입': '🪙' };
   var METHODS = ['카드', '현금', '계좌', '삼성페이', '기타'];
@@ -67,7 +74,7 @@
   function fresh() {
     return {
       v: 2, me: '남편', people: ['남편', '아내'], budget: 0, startDay: 1, tx: [], pending: [], rules: {}, log: [],
-      cats: { out: DEF_OUT.map(function (c) { return c.slice(); }), in: DEF_IN.map(function (c) { return c.slice(); }) },
+      cats: cats3(['남편', '아내']), cat3: 1,
       fixed: [], sync: null, metaU: 0, metaDirty: false, theme: 'auto', big: false, lastMethod: {}, lastAutoAt: 0, quietUntil: 0, catBudget: {},
       /* 캡처에서 틀리게 읽힌 이름을 사용자가 고친 것: 읽힌 글 → 고친 글. 다음 캡처부터 저절로 고친다. */
       fixes: {},
@@ -78,7 +85,9 @@
       /* 한 주에 한 번 「내역 넣을 때」 알림(이 휴대폰에만). dow: 0 일요일 ~ 6 토요일. asked: 켤지 한 번 물어봤는지. */
       remind: { on: false, dow: 0, hour: 20 },
       /* 용돈 규칙 안내에서 [확인]한 내역(이 기기에만) */
-      alSeen: {}
+      alSeen: {},
+      /* 겹친 내역을 저절로 정리한 날과, 정리한 것을 보고 닫은 때(이 기기에만) */
+      tidyDay: '', tidySeen: 0
     };
   }
   function load() {
@@ -89,6 +98,7 @@
     var f = fresh();
     if (raw && String(raw).length > 2 && (!d || typeof d !== 'object' || Array.isArray(d))) broken = String(raw);
     if (!d || typeof d !== 'object' || Array.isArray(d)) return f;
+    if (d.cat3 === undefined) d.cat3 = 0;   /* 분류가 스무 개이던 때의 자료: settle3() 이 세 가지로 옮긴다 */
     for (var k in f) if (d[k] === undefined || (d[k] === null && k !== 'sync')) d[k] = f[k];
     ['tx', 'pending', 'log', 'fixed'].forEach(function (a) { if (!Array.isArray(d[a])) d[a] = []; });
     ['rules', 'lastMethod', 'catBudget', 'fixes', 'imp', 'catMap', 'alSeen'].forEach(function (a) { if (!d[a] || typeof d[a] !== 'object' || Array.isArray(d[a])) d[a] = {}; });
@@ -149,7 +159,7 @@
   function icon(cat) {
     var all = allCats();
     for (var i = 0; i < all.length; i++) if (all[i][0] === cat) return all[i][1];
-    var d = DEF_OUT.concat(DEF_IN);
+    var d = cats3(S.people).out.concat(cats3(S.people).in, DEF_OUT, DEF_IN);
     for (var j = 0; j < d.length; j++) if (d[j][0] === cat) return d[j][1];
     return OLD_ICON[cat] || '💸';
   }
@@ -177,7 +187,7 @@
     var side = type === 'in' ? S.cats.in : type === 'out' ? S.cats.out : allCats();
     var pair = side.find(function (c) { return c[0] === cat; });
     if (!pair) return esc(glyph || icon(cat));
-    var defs = S.cats.in.indexOf(pair) >= 0 ? DEF_IN : DEF_OUT;
+    var defs = (S.cats.in.indexOf(pair) >= 0 ? DEF_IN.concat(cats3(S.people).in) : DEF_OUT.concat(cats3(S.people).out));
     var mark = pair[1];
     if (defs.some(function (c) { return c[0] === cat && c[1] === mark; }) && pictureNames[mark]) {
       return picture('ic-' + pictureNames[mark], 'cat-picture', mark);
@@ -249,9 +259,9 @@
     window.Sync.sync(S).then(function (r) {
       syncing = false; syncErr = false;
       syncMsg = '마지막으로 맞춘 때 ' + hm(Date.now()); S.lastSyncAt = Date.now();
-      var fxMade = runFixed();
+      var fxMade = runFixed(), c3 = settle3(), td = nightly();
       save();
-      if (r.down || fxMade || loud || tab === 'set') softRender();
+      if (r.down || fxMade || c3 || td || loud || tab === 'set') softRender();
       if (loud) toast('맞췄습니다 (올림 ' + r.up + ' · 받음 ' + r.down + ')');
       paintDot();
       if (waiting()) syncSoon();
@@ -293,7 +303,7 @@
       method: p.method, card: p.issuer || '', who: S.me, auto: true, src: n.pkg || '', raw: ((n.title || '') + '\n' + (n.text || '')).trim()
     };
     if (p.merchant && S.rules[p.merchant]) t.cat = S.rules[p.merchant];
-    t.cat = mapCat(t.type === 'in' ? 'in' : 'out', t.cat);
+    setCat(t, t.cat);
     t._sure = p.sure;
     return t;
   }
@@ -348,8 +358,11 @@
   }
   function alAuto(t) {
     if (t.fix || t.x) return false;
-    if (/용돈|환급|환불|이자|캐시백/.test(t.cat) || AL_PAY.test(t.memo || '')) return false;
-    return AL_WORD.test(t.memo || '') || AL_WORD.test(t.cat) || /^(기타\s*수입|사업\s*수입)$/.test(t.cat);
+    var c = t.c0 || t.cat, m = t.memo || '';
+    if (/용돈|환급|환불|이자|캐시백|취소/.test(c + ' ' + m) || AL_PAY.test(m)) return false;
+    if (AL_WORD.test(m) || AL_WORD.test(c)) return true;
+    /* 토스처럼 분류가 없는 캡처에서 온 입금(모임비 정산 등)은 부수입인지 알 수 없어 알리지 않는다 */
+    return (!t.shot || !!t.c0) && /^(기타\s*수입|사업\s*수입)$/.test(c);
   }
   function alOn(t) { return t.type === 'in' && t.amount > 0 && (t.al === 1 || (t.al !== 0 && alAuto(t))); }
   function alNew() {
@@ -384,7 +397,7 @@
     var b = $('fAl'); if (!b || !form) return;
     b.hidden = form.type !== 'in'; if (b.hidden) return;
     var amt = num($('fAmt').value), x = form.excl !== undefined ? form.excl === '1' : !!form.x;
-    var on = alOn({ type: 'in', amount: 1, cat: form.cat, memo: $('fMemo').value, fix: form.fix, x: x, al: form.al }), a = alShare(amt);
+    var on = alOn({ type: 'in', amount: 1, cat: form.cat, memo: $('fMemo').value, fix: form.fix, x: x, al: form.al, shot: form.shot, c0: form.cat === form._cat0 ? form.c0 : '' }), a = alShare(amt);
     var h = '<label class="f">용돈 규칙</label><div class="chips"><button class="chip' + (on ? ' on' : '') + '" data-do="alset:1">쓰기</button><button class="chip' + (on ? '' : ' on') + '" data-do="alset:0">안 쓰기</button></div>' +
       '<p class="help">' + (on ? (amt ? '용돈으로 <b>' + won(a) + '원</b>, 가계에 <b>' + won(amt - a) + '원</b>입니다.' : '금액을 적으면 용돈으로 얼마인지 나옵니다.') : '월급 · 수당이나 돌려받은 돈으로 보고 뺐습니다. 성과급 · 부수입이면 [쓰기]를 눌러 주세요.') + '</p>';
     if (b.innerHTML !== h) b.innerHTML = h;
@@ -544,13 +557,14 @@
       /* read0: 읽힌 그대로의 이름. 전에 사용자가 고쳐 준 적이 있는 글이면 그 이름으로 바꿔 둔다. */
       var read0 = f.memo || '', memo = (S.fixes && Object.prototype.hasOwnProperty.call(S.fixes, read0) && S.fixes[read0]) || read0;
       var cat = f.cat, kind = f.type === 'in' ? 'in' : 'out', catFrom = '';
-      if (cat) { var mc = mapCat(kind, cat); if (mc !== cat) { catFrom = cat; cat = mc; } }
+      var mine = !!(f.who && S.people.indexOf(f.who) >= 0), w = mine ? f.who : who, c0 = '';
+      if (cat) { var mc = mapCat(kind, cat, w, memo); if (mc !== cat) { catFrom = three() ? '' : cat; c0 = cat; cat = mc; } }
       else {
-        cat = mapCat(kind, f.type === 'in' ? window.Parser.guessIncome(memo + ' ' + (f.raw || '')) : (S.rules[memo] || window.Parser.guessCategory(memo + ' ' + (f.shop || ''))));
-        if (names.indexOf(cat) < 0) cat = f.type === 'in' ? S.cats.in[0][0] : '기타';
+        cat = mapCat(kind, f.type === 'in' ? window.Parser.guessIncome(memo + ' ' + (f.raw || '')) : (S.rules[memo] || window.Parser.guessCategory(memo + ' ' + (f.shop || ''))), w, memo);
+        if (names.indexOf(cat) < 0) cat = f.type === 'in' ? S.cats.in[0][0] : defOut();
       }
-      var mine = !!(f.who && S.people.indexOf(f.who) >= 0);
-      var t = { id: uid(), ts: f.ts, amount: f.amount, type: f.type, cat: cat, memo: memo, method: f.method, who: mine ? f.who : who, auto: false, shot: 1 };
+      var t = { id: uid(), ts: f.ts, amount: f.amount, type: f.type, cat: cat, memo: memo, method: f.method, who: w, auto: false, shot: 1 };
+      if (c0) t.c0 = c0;
       if (!f.hasTime) t.nt = 1;
       if (f.via && (f.method === '카드' || f.method === '계좌')) t.card = f.via.replace(/[-…. ]+$/, '').slice(0, 14);
       if (f.shop && f.shop !== memo) t.shop = f.shop;
@@ -707,7 +721,7 @@
     openSheet(h);
     if (keep) $('sheet').scrollTop = keep;
   }
-  DO.shotwho = function (p) { shots.who = p; shots.items.forEach(function (x) { if (!x.mine) x.t.who = p; }); remarkDups(shots.items); showShots(); };
+  DO.shotwho = function (p) { shots.who = p; shots.items.forEach(function (x) { if (!x.mine) { x.t.who = p; followWho(x.t); } }); remarkDups(shots.items); showShots(); };
   DO.shotmore = function () { shots.limit = (shots.limit || SHOT_MAX) + 300; paintShots(); };
   DO.shotview = function (v) { shots.view = v === 'check' ? 'check' : 'all'; shots.limit = SHOT_MAX; shots.at = 0; showShots(); };
   DO.shotedit = function (i) { shots.at = $('sheet').scrollTop; editTx(shots.items[+i].t, null, +i); };
@@ -725,7 +739,9 @@
     var picked = shots.items.filter(function (x) { return x.on && !x.noAmt && x.t.amount; }), list = picked.map(function (x) { return x.t; });
     if (!list.length) { toast('넣을 내역을 골라 주세요'); return; }
     picked.forEach(function (x) {
-      if (x.catEdited && x.t.memo && x.t.type === 'out' && S.rules[x.t.memo] !== x.t.cat) { S.rules[x.t.memo] = x.t.cat; touchMeta(); }
+      if (x.catEdited && x.t.memo && x.t.type === 'out' && S.rules[x.t.memo] !== ruleOf(x.t.cat)) { S.rules[x.t.memo] = ruleOf(x.t.cat); touchMeta(); }
+      /* 「이미 있음」인데도 넣기로 고른 것은 따로 쓴 돈이다. 밤에 겹친 것으로 보고 지우지 않는다. */
+      if (x.dup) x.t.kp = 1;
       if (x.learn && x.read0 && x.t.memo === x.learn && S.fixes[x.read0] !== x.learn) { S.fixes[x.read0] = x.learn; touchMeta(); }
       if (x.unlearn && x.read0 && S.fixes[x.read0]) { S.fixes[x.read0] = ''; touchMeta(); }
     });
@@ -907,7 +923,7 @@
         '<div class="chips scroll"><button class="chip' + (searchScope === 'all' ? ' on' : '') + '" data-do="scope:all">모든 달에서</button><button class="chip' + (searchScope === 'month' ? ' on' : '') + '" data-do="scope:month">' + (cur.m + 1) + '월에서만</button></div><div id="results">' + results() + '</div>';
     }
     var list = inPeriod(cur, 0, true).sort(function (a, b) { return b.ts - a.ts; }), s = sums(list);
-    h += alCards() + hero(list, s) + shotsLeft();
+    h += alCards() + tidiedCard() + hero(list, s) + shotsLeft();
     if (N && N.hasListener() && !N.listenerEnabled()) h += '<div class="notice"><span>결제 알림 자동 저장이 꺼져 있습니다.</span><button data-act="goset">켜기</button></div>';
     if (S.lastAutoAt && Date.now() - S.lastAutoAt > 5 * DAY && Date.now() > (S.quietUntil || 0)) h += '<div class="notice"><span>5일 넘게 자동으로 들어온 결제가 없습니다. MacroDroid 기간이 끝났는지 확인해 보세요.</span><button data-act="quiet">닫기</button></div>';
     if (S.pending.length) h += '<div class="notice"><span>결제인지 확인할 알림이 ' + S.pending.length + '건 있습니다.</span><button data-act="pending">보기</button></div>';
@@ -1059,6 +1075,7 @@
       if (t.type === 'in' || t.x || t.fix || t.ts < since || !t.memo) return;
       var o = byShop[t.memo] = byShop[t.memo] || { n: 0, c: {} }; o.n++; o.c[t.cat] = (o.c[t.cat] || 0) + 1;
     });
+    if (three()) byShop = {};   /* 같은 가게라도 생활비로 산 것과 용돈으로 산 것은 다르다 */
     Object.keys(byShop).forEach(function (nm) {
       var o = byShop[nm], ks = Object.keys(o.c).sort(function (a, b) { return o.c[b] - o.c[a]; });
       if (o.n < 4 || ks.length < 2 || o.c[ks[0]] / o.n < 0.7 || tidyOff('shop:' + nm) || !S.cats.out.some(function (c) { return c[0] === ks[0]; })) return;
@@ -1078,7 +1095,7 @@
       rows.push({ ico: '👥', html: '이름이 거의 같은 분류가 둘 있습니다.<small>' + esc(to) + ' ' + (use[to] || 0) + '건 · ' + esc(from) + ' ' + (use[from] || 0) + '건. 합쳐 두면 다음에 넣을 때도 한 분류로 들어갑니다.</small>', btn: '<button class="btn" data-do="tidytwin:' + esc(from) + '">' + esc(to) + euro(to) + ' 합치기</button>' + x('twin:' + from) });
     });
     /* 4. 한두 번만 쓴 분류가 여럿이다(내역이 예순 건은 쌓인 뒤에) */
-    var rare = S.cats.out.filter(function (c) { return use[c[0]] >= 1 && use[c[0]] <= 2 && c[0] !== '기타' && c[0] !== '미분류'; }).map(function (c) { return c[0]; });
+    var rare = S.cats.out.filter(function (c) { return use[c[0]] >= 1 && use[c[0]] <= 2 && c[0] !== '기타' && c[0] !== '미분류' && !three(); }).map(function (c) { return c[0]; });
     if (nOut >= 60 && rare.length >= 3 && !tidyOff('rare:' + rare.length)) {
       rows.push({ ico: '🧺', html: '한두 번만 쓴 분류가 <b>' + rare.length + '개</b> 있습니다.<small>' + rare.slice(0, 4).map(esc).join(' · ') + (rare.length > 4 ? ' 밖에 ' + (rare.length - 4) + '개' : '') + '. 비슷한 분류에 합치면 한눈에 보기 쉽습니다. 합쳐 두면 다음에 넣을 때도 그대로 따릅니다.</small>', btn: '<button class="btn" data-do="tidycats">분류 고치러 가기</button>' + x('rare:' + rare.length) });
     }
@@ -1118,7 +1135,7 @@
     if (!to) return;
     hit.forEach(function (t) { if (t.cat !== to) { was[t.id] = t.cat; t.cat = to; touch(t); n++; } });
     if (!n) return;
-    S.rules[name] = to; touchMeta(); save(); render(); syncSoon();
+    S.rules[name] = ruleOf(to); touchMeta(); save(); render(); syncSoon();
     toast('「' + name + '」 ' + n + '건을 ' + to + euro(to) + ' 맞췄습니다', '되돌리기', function () {
       S.tx.forEach(function (t) { if (was[t.id]) { t.cat = was[t.id]; touch(t); } });
       if (had) S.rules[name] = rule0; else delete S.rules[name];
@@ -1347,9 +1364,10 @@
     if (hints.length) h += '<label class="f">매달 나가는 것 같은 지출 (달마다 비슷한 날, 비슷한 금액)</label><div class="chips">' + hints.map(function (x, i) { return '<span class="chip ed"><span data-do="fixhint:' + i + '">' + esc(x.name) + ' ' + won(x.amount) + '원 ＋</span><button data-do="hintoff:' + esc(x.name) + '" aria-label="숨기기">✕</button></span>'; }).join('') + '</div>';
     h += '<div class="rowbtn"><button class="btn ghost" data-act="fixadd">＋ 더하기</button></div></div>';
 
+    h += mapCard();
     h += '<div class="card" id="sec-cats"><h3>분류 고치기</h3><label class="f">나간 돈</label><div class="chips">' + S.cats.out.map(function (c, i) { return '<button class="chip" data-do="catedit:out:' + i + '">' + catPicture(c[0], 'out', c[1]) + ' ' + esc(c[0]) + '</button>'; }).join('') + '</div>' +
       '<label class="f">들어온 돈</label><div class="chips">' + S.cats.in.map(function (c, i) { return '<button class="chip" data-do="catedit:in:' + i + '">' + catPicture(c[0], 'in', c[1]) + ' ' + esc(c[0]) + '</button>'; }).join('') + '</div>' +
-      (catMapList().length ? '<label class="f">합쳐 둔 분류 (넣을 때 이렇게 바꿉니다)</label><div class="chips" id="catMaps">' + catMapList().map(function (m) { return '<span class="chip ed"><span>' + esc(m.from) + ' → ' + esc(m.to) + '</span><button data-do="mapoff:' + esc(m.key) + '" aria-label="그만두기">✕</button></span>'; }).join('') + '</div>' : '') +
+      (catMapList().length && !three() ? '<label class="f">합쳐 둔 분류 (넣을 때 이렇게 바꿉니다)</label><div class="chips" id="catMaps">' + catMapList().map(function (m) { return '<span class="chip ed"><span>' + esc(m.from) + ' → ' + esc(m.to) + '</span><button data-do="mapoff:' + esc(m.key) + '" aria-label="그만두기">✕</button></span>'; }).join('') + '</div>' : '') +
       '<label class="f">새 분류 더하기</label><div class="row2"><input class="t" id="cIcon" maxlength="4" placeholder="그림" style="flex:0 0 38%"><input class="t" id="cName" maxlength="10" placeholder="이름 (예: 낚시)"></div>' +
       '<div class="rowbtn"><button class="btn ghost" data-act="catadd-out">나간 돈에 더하기</button><button class="btn ghost" data-act="catadd-in">들어온 돈에 더하기</button><button class="btn ghost" data-act="catreset">처음대로</button></div>' +
       '<p class="help">분류를 누르면 이름과 그림을 바꾸거나, 차례를 옮기거나, 다른 분류와 합치거나, 지울 수 있습니다.</p></div>';
@@ -1501,7 +1519,7 @@
   function editTx(t, pendingIdx, shotIdx) {
     var isNew = !t, inShot = shotIdx != null;
     saving = false;
-    form = t ? JSON.parse(JSON.stringify(t)) : { id: uid(), ts: presetTs || Date.now(), amount: 0, type: 'out', cat: '기타', memo: '', method: S.lastMethod[S.me] || '카드', who: S.me, auto: false };
+    form = t ? JSON.parse(JSON.stringify(t)) : { id: uid(), ts: presetTs || Date.now(), amount: 0, type: 'out', cat: defOut(), memo: '', method: S.lastMethod[S.me] || '카드', who: S.me, auto: false };
     presetTs = 0;
     form._new = isNew; form._pending = pendingIdx; form._cat0 = form.cat; form._neg = form.amount < 0; form._catTouched = !isNew; form._ts0 = form.ts;
     if (inShot) form._shot = shotIdx;
@@ -1597,7 +1615,8 @@
     if (form.excl !== undefined) { if (form.excl === '1') form.x = 1; else delete form.x; delete form.excl; }
     var ts = new Date($('fTs').value).getTime();
     if (!isNaN(ts)) form.ts = ts;
-    if (form.memo && form.type === 'out' && form.cat !== form._cat0 && !form._new && form._shot == null) { S.rules[form.memo] = form.cat; touchMeta(); }
+    if (form.memo && form.type === 'out' && form.cat !== form._cat0 && !form._new && form._shot == null) { S.rules[form.memo] = ruleOf(form.cat); touchMeta(); }
+    if (form.cat !== form._cat0) delete form.c0;   /* 손으로 고른 분류는 나중에 묶음을 바꿔도 따라가지 않는다 */
     S.lastMethod[form.who] = form.method;
     var prevJson = '';
     var isNew = form._new, pi = form._pending, si = form._shot, keep = { type: form.type, who: form.who, method: form.method };
@@ -1713,7 +1732,7 @@
       '<label class="f">날짜</label><div class="row2"><input class="t" type="date" id="selDate" value="' + localISO(list[0].ts).slice(0, 10) + '"><button class="btn ghost" style="flex:0 0 auto" data-do="seldate">이 날짜로</button></div>');
   };
   DO.selcat = function (c) { changeMany(function (x) { x.cat = c; }, '의 분류를 「' + c + '」' + euro(c) + ' 바꿨습니다'); };
-  DO.selwho = function (p) { changeMany(function (x) { x.who = p; }, '을 ' + p + iga(p) + ' 쓴 것으로 바꿨습니다'); };
+  DO.selwho = function (p) { changeMany(function (x) { x.who = p; followWho(x); }, '을 ' + p + iga(p) + ' 쓴 것으로 바꿨습니다'); };
   DO.selmethod = function (m) { changeMany(function (x) { x.method = m; }, '의 수단을 ' + m + euro(m) + ' 바꿨습니다'); };
   DO.selx = function (v) { changeMany(function (x) { if (v === '1') x.x = 1; else delete x.x; }, v === '1' ? '을 합계에서 뺐습니다' : '을 합계에 넣었습니다'); };
   DO.seldate = function () {
@@ -1758,16 +1777,91 @@
   }
   /* 넣을 때: 합쳐 둔 분류면 합친 쪽 이름으로 바꾼다. 그 이름의 분류가 지금 있으면(다시 만들었으면) 그대로 두고,
      합친 쪽 분류가 지금은 없으면(지웠으면) 그것도 그대로 둔다. */
-  function mapCat(kind, name) {
+  function mapCat(kind, name, w, memo) {
     var has = function (nm) { return S.cats[kind].some(function (c) { return c[0] === nm; }); };
+    if (three() && isAl(name)) { var mineAl = alName(w || S.me); if (has(mineAl) && (name === '용돈' || !has(name))) return mineAl; }
     var at = name, seen = {};
     for (var i = 0; i < 6 && !has(at); i++) {
       var to = S.catMap[kind + ':' + at];
       if (!to || seen[to]) break;
       seen[at] = 1; at = to;
     }
+    if (three() && !has(at)) {
+      at = isAl(at) ? '용돈' : base3(kind, at, memo);
+      if (at === '용돈') at = alName(w || S.me);
+    }
     return at !== name && has(at) ? at : name;
   }
+  /* ---------- 분류 세 가지(생활비 · 고정비 · 용돈) ----------
+     사용자가 정한 것: 나간 돈은 이 셋으로만 본다. 경조사비 · 선물은 용돈이다. 애매한 것은 생활비.
+     내역의 c0: 옮기기 전(또는 캡처에 적힌) 분류. 설정의 「분류 묶음」에서 묶음을 바꾸면 c0 가 같은 내역을 함께 옮긴다. */
+  var FIX3 = /고정비|고정\s*지출|주거|공과금|통신|대출|이자|보험|저축|투자|적금|관리비|월세|세금|카드대금|구독/, ALW3 = /용돈|경조|축의|부의|조의|선물/;
+  function three() { var o = S.cats.out; return o.some(function (c) { return c[0] === '생활비'; }) && o.some(function (c) { return c[0] === '고정비'; }); }
+  function defOut() { return S.cats.out.some(function (c) { return c[0] === '기타'; }) ? '기타' : S.cats.out[0][0]; }
+  function base3(kind, name, memo) {
+    var n = String(name || ''), blank = !n || /^(기타|미분류)$/.test(n), t = blank ? n + ' ' + (memo || '') : n;
+    if (kind === 'in') return ALW3.test(t) ? '용돈' : /급여|월급|상여/.test(t) ? '급여' : /부수입|사업\s*수입|아르바이트|알바|강의료|원고료/.test(t) ? '부수입' : '기타수입';
+    return ALW3.test(t) ? '용돈' : FIX3.test(t) ? '고정비' : '생활비';
+  }
+  function setCat(t, name) { var c = mapCat(t.type === 'in' ? 'in' : 'out', name, t.who, t.memo); if (c !== name && three()) t.c0 = name; t.cat = c; }
+  /* 「누가」를 바꾸면 용돈도 그 사람 것으로 */
+  function followWho(t) { if (three() && isAl(t.cat)) { var c = alName(t.who); if (S.cats[t.type === 'in' ? 'in' : 'out'].some(function (x) { return x[0] === c; })) t.cat = c; } }
+  /* 가게마다 기억하는 분류에는 누구의 용돈인지 적지 않는다(넣는 사람 것으로 들어가게) */
+  function ruleOf(cat) { return three() && isAl(cat) ? '용돈' : cat; }
+  /* 저절로 옮긴 것은 고친 때를 1 만 올린다. 지금으로 올리면, 다른 휴대폰에서 고치고 아직 못 올린 것을 이겨 버린다. */
+  function nudge(t) { t.u = (+t.u || 0) + 1; t.dirty = 1; }
+  function settle3() {
+    if (S.cat3 === 'off') return 0;
+    var n = 0;
+    if (S.cat3 !== 1 || !three()) {
+      if (live().length && S.cat3 !== 1) handSnap();
+      var bud = {}, add = function (k, v) { if (v > 0) bud[k] = (bud[k] || 0) + v; }, k, b;
+      for (k in S.catBudget) { b = isAl(k) && k !== '용돈' ? k : base3('out', k); if (b === '용돈') { add(alName(S.people[0]), Math.round(S.catBudget[k] / 2)); add(alName(S.people[1]), Math.round(S.catBudget[k] / 2)); } else add(b, S.catBudget[k]); }
+      for (k in S.rules) S.rules[k] = isAl(S.rules[k]) ? '용돈' : base3('out', S.rules[k], k);
+      /* 전에 합쳐 둔 것(카페/간식 → 카페·간식)은 이제 셋으로 바로 간다 */
+      for (k in S.catMap) if (!/^(생활비|고정비|용돈|급여|부수입|기타수입)$/.test(S.catMap[k])) delete S.catMap[k];
+      S.catBudget = bud; S.cats = cats3(S.people); S.cat3 = 1; catF = ''; n++;
+    }
+    var each = function (t) {
+      var kind = t.type === 'in' ? 'in' : 'out', old = t.cat;
+      if (S.cats[kind].some(function (c) { return c[0] === old; })) return false;
+      var c = mapCat(kind, old, t.who, t.memo);
+      if (kind === 'out' && t.fix && !isAl(c)) c = '고정비';
+      if (c === old) return false;
+      if (!t.c0 && old) t.c0 = old;
+      t.cat = c; return true;
+    };
+    if (three()) {
+      S.tx.forEach(function (t) { if (!t.d && each(t)) { nudge(t); n++; } });
+      S.pending.forEach(function (t) { if (each(t)) n++; });
+      S.fixed.forEach(function (f) { var kind = f.type === 'in' ? 'in' : 'out', c; if (S.cats[kind].some(function (x) { return x[0] === f.cat; })) return; c = mapCat(kind, f.cat, f.who, f.name); f.cat = kind === 'out' && !isAl(c) ? '고정비' : c; n++; });
+    }
+    return n;
+  }
+  /* 설정의 「분류 묶음」: 캡처에 적혀 온 분류가 어디로 가는지 */
+  function mapRows() {
+    var m = {}, o;
+    live().forEach(function (t) { if (!t.c0) return; var k = (t.type === 'in' ? 'in:' : 'out:') + t.c0; m[k] = (m[k] || 0) + 1; });
+    for (o in S.catMap) if (!m[o] && S.catMap[o]) m[o] = 0;
+    return Object.keys(m).filter(function (k) { return k.indexOf('out:') === 0 && !isAl(k.slice(4)); }).map(function (k) { var nm = k.slice(4), c = mapCat('out', nm, S.me); return { k: k, name: nm, n: m[k], to: isAl(c) ? '용돈' : c }; })
+      .sort(function (a, b) { return b.n - a.n || (a.name < b.name ? -1 : 1); });
+  }
+  DO.map3 = function (v) {
+    var i = v.lastIndexOf(':'), key = v.slice(0, i), to = v.slice(i + 1), nm = key.slice(4), n = 0;
+    S.catMap[key] = to;
+    S.tx.forEach(function (t) { if (t.d || t.type === 'in' || t.c0 !== nm) return; var c = mapCat('out', nm, t.who, t.memo); if (c !== t.cat) { t.cat = c; touch(t); n++; } });
+    touchMeta(); save(); var y = $('view').scrollTop; render(); $('view').scrollTop = y; syncSoon();
+    toast('「' + nm + '」' + eun(nm) + ' 이제 ' + to + '입니다' + (n ? ' (내역 ' + n + '건을 옮김)' : ''));
+  };
+  function mapCard() {
+    if (!three()) return '';
+    var rows = mapRows();
+    if (!rows.length) return '';
+    return '<div class="card" id="sec-map3"><h3>분류 묶음<small>눌러서 바꾸기</small></h3><p class="help">캡처에 적혀 온 분류를 어디에 넣을지입니다. 바꾸면 이미 적힌 내역도 함께 옮깁니다. 용돈은 쓴 사람 것으로 들어갑니다.</p>' + rows.slice(0, 40).map(function (r) {
+      return '<div class="m3"><span>' + esc(r.name) + '<small>' + (r.n ? r.n + '건' : '아직 없음') + '</small></span><div class="chips">' + ['생활비', '고정비', '용돈'].map(function (c) { return '<button class="chip' + (r.to === c ? ' on' : '') + '" data-do="map3:' + esc(r.k) + ':' + c + '">' + c + '</button>'; }).join('') + '</div></div>';
+    }).join('') + '</div>';
+  }
+
   function catMapList() {
     return Object.keys(S.catMap).map(function (k) { var i = k.indexOf(':'); return { key: k, kind: k.slice(0, i), from: k.slice(i + 1), to: S.catMap[k] }; })
       .filter(function (m) { return (m.kind === 'out' || m.kind === 'in') && m.to && mapCat(m.kind, m.from) !== m.from; });
@@ -1895,10 +1989,82 @@
   DO.duptog = function (id) { if (dupSel[id]) delete dupSel[id]; else dupSel[id] = 1; showDups(true); };
   DO.dupdel = function () { var ids = Object.keys(dupSel); if (!ids.length) return; closeSheet(); removeMany(ids); };
 
+  /* ---------- 하루에 한 번, 겹친 내역 정리 ----------
+     캡처를 하나하나 볼 수 없으므로, 날이 바뀐 뒤 처음 맞출 때(앱을 켜 두었으면 자정 무렵) 한 번 훑는다. 틀림없는 것만 저절로 지운다.
+       합계: 날짜 줄의 하루 합계가 내역으로 들어간 것. 이름이 날짜나 「3건」이나 금액인 것. 그날 나머지를 더한 것과 금액만 같은 것은 우연일 수 있어 지우지 않고 물어본다(suspects).
+       겹침: 같은 날 · 같은 사람 · 같은 금액 · 같은 이름이 서로 다른 때에 들어온 것. 한 번에 같이 들어온 둘(지하철 두 번)은 따로 쓴 돈이므로 두고,
+             때마다 센 것 가운데 가장 많은 쪽만 남긴다.
+     지운 내역에는 dw(까닭) · dt(지운 때)를 적어 두 휴대폰에서 보고 되돌릴 수 있게 한다. 되돌린 것은 kp 로 표시해 다시 지우지 않는다. */
+  var TOTNAME = /^(총\s*)?\d{1,3}\s*건$|^(\d{1,2}\s*월\s*)?\d{1,2}\s*일(\s*[·(]?\s*([월화수목금토일](\s*요\s*일)?|오늘|어제)\s*\)?)?$|^\d{1,2}\s*\S?\s*\S(요일|\S일|요\S)$|^(오늘|어제)$|^[+\-−–]?\s*\d[\d,]*\s*원$/;
+  function batchOf(t) { return parseInt(String(t.id).slice(0, 8), 36) || 0; }
+  function doubles() {
+    var days = {}, hit = [], nm = function (t) { return String(t.memo || '').replace(/\s/g, ''); };
+    live().forEach(function (t) { if (t.fix || t.pt) return; var k = day0(t.ts) + '|' + t.who; (days[k] = days[k] || []).push(t); });
+    Object.keys(days).forEach(function (k) {
+      var l = days[k], groups = {};
+      l.forEach(function (t) {
+        if (!t.shot || t.kp || t.a0) return;
+        if (TOTNAME.test(String(t.memo || '').trim())) hit.push([t, 'sum']);
+      });
+      l.forEach(function (t) { if (hit.some(function (h) { return h[0] === t; }) || !nm(t)) return; var g = t.type + '|' + t.amount + '|' + nm(t); (groups[g] = groups[g] || []).push(t); });
+      Object.keys(groups).forEach(function (g) {
+        var a = groups[g]; if (a.length < 2 || !a.some(function (t) { return t.shot; })) return;
+        /* 시각을 아는 것끼리 시각이 다르면 따로 쓴 것이다 */
+        var ts = a.filter(function (t) { return !t.nt && t.shot; }); if (ts.length > 1 && ts.some(function (t) { return Math.abs(t.ts - ts[0].ts) > 60000; })) return;
+        var bs = [];
+        a.sort(function (p, q) { return batchOf(p) - batchOf(q) || (p.id < q.id ? -1 : 1); }).forEach(function (t) { var b = bs[bs.length - 1], w = batchOf(t); if (b && t.shot && b.shot && w - b.at < 3000) { b.l.push(t); b.at = w; } else bs.push({ at: w, shot: t.shot, l: [t] }); });
+        /* 손으로 따로따로 적은 것은 겹쳐도 그대로 둔다: 손으로 적은 것은 모두 한 묶음으로 친다 */
+        var hand = bs.filter(function (b) { return !b.shot; }), sh = bs.filter(function (b) { return b.shot; });
+        if (hand.length > 1) hand = [{ l: hand.reduce(function (x, b) { return x.concat(b.l); }, []) }];
+        var all = hand.concat(sh), best = all.reduce(function (m, b) { return b.l.length > m.l.length ? b : m; }, all[0]);
+        if (all.length < 2) return;
+        all.forEach(function (b) { if (b !== best) b.l.forEach(function (t) { if (!t.kp) hit.push([t, 'dup']); }); });
+      });
+    });
+    return hit;
+  }
+  function suspects() {
+    var days = {}, out = [], since = Date.now() - 100 * DAY;
+    live().forEach(function (t) { if (!t.shot || t.type === 'in' || t.ts < since) return; var k = day0(t.ts) + '|' + t.who; (days[k] = days[k] || []).push(t); });
+    Object.keys(days).forEach(function (k) { var l = days[k], sum = l.reduce(function (a, t) { return a + t.amount; }, 0); if (l.length > 2) l.forEach(function (t) { if (!t.kp && t.amount * 2 === sum) out.push(t); }); });
+    return out;
+  }
+  function nightly() {
+    var d = stamp();
+    if (S.tidyDay === d || S.cat3 === 'off') return 0;
+    S.tidyDay = d;
+    var hit = doubles(), now = Date.now();
+    hit.forEach(function (h) { h[0].d = 1; h[0].dw = h[1]; h[0].dt = now; touch(h[0]); });
+    return hit.length;
+  }
+  function tidied() { var since = Math.max(+S.tidySeen || 0, Date.now() - 7 * DAY); return S.tx.filter(function (t) { return t.d && t.dw && t.dt > since; }); }
+  function tidiedCard() {
+    var l = tidied(), q = suspects(); if (!l.length && !q.length) return '';
+    return '<div class="notice two" id="tidied"><span>' + (l.length ? '겹친 내역 <b>' + l.length + '건</b>을 정리했습니다(' + won(l.reduce(function (a, t) { return a + t.amount; }, 0)) + '원). ' : '') + (q.length ? '하루 합계가 잘못 들어간 것 같은 내역이 <b>' + q.length + '건</b> 있습니다.' : '잘못 지운 것은 되돌릴 수 있습니다.') + '</span><button data-do="tidied">보기</button>' + (q.length ? '' : '<button data-do="tidiedok">닫기</button>') + '</div>';
+  }
+  DO.tidiedok = function () { S.tidySeen = Date.now(); save(); closeSheet(); render(); };
+  DO.tidied = function () {
+    var row = function (t, why, btn) { var d = new Date(t.ts); return '<div class="li tdy"><span class="lt">' + esc(t.memo || t.cat) + ' ' + won(t.amount) + '원<small>' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 · ' + esc(t.who) + (why ? ' · ' + why : '') + '</small></span>' + btn + '</div>'; };
+    var l = tidied().sort(function (a, b) { return b.ts - a.ts; }), q = suspects(), h = '<h2>겹친 내역 정리<button data-act="close" aria-label="닫기">×</button></h2>';
+    if (q.length) h += '<label class="f">확인해 주세요</label><p class="help">그날 나머지 내역을 모두 더한 것과 금액이 같습니다. 하루 합계가 잘못 들어간 것이면 지워 주세요.</p>' + q.slice(0, 60).map(function (t) { return row(t, '', '<button data-do="tidykeep:' + esc(t.id) + '">맞는 내역</button><button data-do="tidydel:' + esc(t.id) + '">지우기</button>'); }).join('');
+    if (l.length) h += '<label class="f">정리한 것</label><p class="help">하루에 한 번, 두 번 들어간 내역과 내역으로 잘못 들어간 하루 합계를 지웁니다. 실제로 쓴 돈이면 [되돌리기]를 눌러 주세요. 되돌린 것은 다시 지우지 않습니다.</p>' + l.slice(0, 200).map(function (t) { return row(t, t.dw === 'sum' ? '하루 합계' : '두 번 들어감', '<button data-do="tidyback:' + esc(t.id) + '">되돌리기</button>'); }).join('');
+    openSheet(h + '<div class="rowbtn"><button class="btn wide" data-do="tidiedok">다 봤습니다</button></div>');
+  };
+  function tidyNext() { save(); render(); syncSoon(); if (tidied().length || suspects().length) DO.tidied(); else closeSheet(); }
+  DO.tidykeep = function (id) { S.tx.forEach(function (t) { if (t.id === id) { t.kp = 1; touch(t); } }); tidyNext(); };
+  DO.tidydel = function (id) { S.tx.forEach(function (t) { if (t.id === id) { t.d = 1; t.dw = 'sum'; t.dt = Date.now(); touch(t); } }); tidyNext(); };
+  DO.tidyback = function (id) {
+    S.tx.forEach(function (t) { if (t.id === id) { delete t.d; delete t.dw; delete t.dt; t.kp = 1; touch(t); } });
+    tidyNext(); toast('되돌렸습니다');
+  };
+
   /* ---------- 처음 안내 · 새로 바뀐 것 · 문제 보내기 ---------- */
   /* 넷째 칸은 그 소식이 실린 번호(없으면 1). 새 판으로 바꾼 사람에게는 아직 못 본 번호의 소식만 보여 준다. */
-  var NEWS_N = 7;
+  var NEWS_N = 8;
   var NEWS = [
+    ['🗂️', '분류를 셋으로 줄였습니다', '생활비 · 고정비 · 용돈으로만 나눕니다. 용돈은 두 사람 것을 이름과 그림으로 따로 둡니다. 경조사비와 선물은 용돈으로 옮겼습니다. 어디로 옮겼는지는 설정 → 분류 묶음에서 보고 바꿀 수 있습니다.', 8],
+    ['🧮', '하루 합계를 두 번 세지 않습니다', '뱅크샐러드와 토스 캡처의 날짜 옆에 적힌 하루 합계가 내역으로 들어가던 것을 고쳤습니다. 토스 화면의 날짜와 1원, 3원 같은 작은 이자도 읽습니다.', 8],
+    ['🌙', '겹친 내역을 날마다 정리합니다', '날이 바뀌고 앱을 처음 열 때, 두 번 들어간 내역을 저절로 지우고 첫 화면에 알려 줍니다. 잘못 지운 것은 되돌릴 수 있습니다.', 8],
     ['🎀', '용돈 규칙을 알려 줍니다', '성과급 · 부수입이 들어온 것으로 적히면, 용돈으로 얼마인지 두 사람의 첫 화면에 알려 줍니다. 규칙은 설정 → 용돈에 있습니다.', 7],
     ['✨', '이제 저절로 새것이 됩니다', '이 화면은 앱을 다시 설치하지 않고 저절로 들어왔습니다. 앞으로 고친 것은 앱을 껐다 켜면 바뀝니다. 휴대폰 기능이 바뀔 때만 설치 파일을 새로 깔아야 하고, 그때는 앱이 알려 드립니다.', 6],
     ['🔄', '두 휴대폰이 어긋나지 않게', '인터넷이 안 될 때 적은 내역도 나중에 다른 휴대폰으로 갑니다. 지우거나 고친 것이 되돌아오지 않습니다. 두 휴대폰 모두 새 판이어야 온전합니다.', 5],
@@ -2108,13 +2274,14 @@
     /* 설정은 지금 것을 덮지 않고, 없는 것만 채운다. */
     var st = d.settings || {}, meta = false;
     if (!S.budget && d.budget) { S.budget = d.budget; meta = true; }
-    if (st.cats) ['out', 'in'].forEach(function (k) { (st.cats[k] || []).forEach(function (c) { if (Array.isArray(c) && c[0] && !S.cats[k].some(function (x) { return x[0] === c[0]; })) { S.cats[k].push([String(c[0]), String(c[1] || '🏷️')]); meta = true; } }); });
+    if (st.cats && !three()) ['out', 'in'].forEach(function (k) { (st.cats[k] || []).forEach(function (c) { if (Array.isArray(c) && c[0] && !S.cats[k].some(function (x) { return x[0] === c[0]; })) { S.cats[k].push([String(c[0]), String(c[1] || '🏷️')]); meta = true; } }); });
     if (Array.isArray(st.fixed)) st.fixed.forEach(function (f) { if (f && f.id && !S.fixed.some(function (x) { return x.id === f.id; })) { S.fixed.push(f); meta = true; } });
     if (st.catBudget) for (var c in st.catBudget) if (!S.catBudget[c] && st.catBudget[c] > 0) { S.catBudget[c] = st.catBudget[c]; meta = true; }
     if (st.rules) for (var r in st.rules) if (!S.rules[r]) { S.rules[r] = st.rules[r]; meta = true; }
     if (st.fixes && typeof st.fixes === 'object' && !Array.isArray(st.fixes)) for (var fx in st.fixes) if (!S.fixes[fx] && st.fixes[fx] && typeof st.fixes[fx] === 'string') { S.fixes[fx] = st.fixes[fx]; meta = true; }
     if (st.catMap && typeof st.catMap === 'object' && !Array.isArray(st.catMap)) for (var cm in st.catMap) if (!S.catMap[cm] && typeof st.catMap[cm] === 'string') { S.catMap[cm] = st.catMap[cm]; meta = true; }
     if (meta) touchMeta();
+    settle3();
     save(); render(); syncSoon(); toast(added + '건을 되살렸습니다' + (meta ? ' (없던 설정도 채움)' : ''));
   }
 
@@ -2255,6 +2422,7 @@
     if (id === 'q') { q = e.target.value; $('results').innerHTML = results(); }
     if (id === 'fMemo' && form && form._new && !form._catTouched && form.type === 'out') {
       var m = e.target.value.trim(), g = S.rules[m] || window.Parser.guessCategory(m);
+      if (g !== '기타') g = mapCat('out', g, form.who, m);
       if (g !== '기타' && g !== form.cat && S.cats.out.some(function (c) { return c[0] === g; })) { form.cat = g; $('fCats').innerHTML = chipRow('cat', catsFor('out', g), g); }
     }
     if (id === 'fMemo' && form) { var sg = $('fSug'); if (sg) sg.innerHTML = memoMatch(e.target.value.trim()); }
@@ -2310,10 +2478,10 @@
     }
     if (d.v && (form || fixForm)) {
       var g = el.parentNode.dataset.g;
-      if (g === 'type') { form.type = d.v; form.cat = d.v === 'in' ? S.cats.in[0][0] : '기타'; form._catTouched = false; $('fCats').innerHTML = chipRow('cat', catsFor(d.v, form.cat), form.cat); if (form._new) $('fSug').innerHTML = memoChips(); }
+      if (g === 'type') { form.type = d.v; form.cat = d.v === 'in' ? S.cats.in[0][0] : defOut(); form._catTouched = false; $('fCats').innerHTML = chipRow('cat', catsFor(d.v, form.cat), form.cat); if (form._new) $('fSug').innerHTML = memoChips(); }
       else if (g === 'xtype') { fixForm.type = d.v; fixForm.cat = (d.v === 'in' ? S.cats.in : S.cats.out)[0][0]; $('xCats').innerHTML = chipRow('xcat', d.v === 'in' ? S.cats.in : S.cats.out, fixForm.cat); }
       else if (g && g.charAt(0) === 'x' && fixForm) fixForm[g.slice(1)] = d.v;
-      else if (form) { form[g] = d.v; if (g === 'cat') form._catTouched = true; if (g === 'excl') { var eh = $('exclHelp'); if (eh) eh.hidden = d.v !== '1'; } }
+      else if (form) { form[g] = d.v; if (g === 'cat') form._catTouched = true; if (g === 'who' && isAl(form.cat)) { followWho(form); $('fCats').innerHTML = chipRow('cat', catsFor(form.type, form.cat), form.cat); } if (g === 'excl') { var eh = $('exclHelp'); if (eh) eh.hidden = d.v !== '1'; } }
       Array.prototype.forEach.call(el.parentNode.children, function (c) { c.classList.toggle('on', c === el); });
       if (form) alForm();
       return;
@@ -2379,6 +2547,12 @@
         var old2 = S.people.slice();
         S.tx.concat(S.pending).forEach(function (t) { var w = t.who === old2[0] ? n0 : t.who === old2[1] ? n1 : t.who; if (w !== t.who) { t.who = w; touch(t); } });
         S.fixed.forEach(function (f) { f.who = f.who === old2[0] ? n0 : f.who === old2[1] ? n1 : f.who; });
+        /* 용돈(이름) 분류도 함께 바꾼다. 두 이름을 서로 맞바꿀 수도 있어 한 번에 옮긴다. */
+        var alTo = {}; alTo[alName(old2[0])] = alName(n0); alTo[alName(old2[1])] = alName(n1);
+        ['out', 'in'].forEach(function (k) { S.cats[k].forEach(function (c) { c[0] = alTo[c[0]] || c[0]; }); });
+        S.tx.concat(S.pending).forEach(function (t) { if (alTo[t.cat] && alTo[t.cat] !== t.cat) { t.cat = alTo[t.cat]; touch(t); } });
+        S.fixed.forEach(function (f) { f.cat = alTo[f.cat] || f.cat; });
+        var cb2 = {}; for (var ck in S.catBudget) cb2[alTo[ck] || ck] = S.catBudget[ck]; S.catBudget = cb2; catF = '';
         S.me = S.me === old2[0] ? n0 : n1; who = '전체';
         S.people = [n0, n1]; touchMeta(); save(); render(); toast('이름을 바꿨습니다'); syncSoon();
         break;
@@ -2406,7 +2580,7 @@
         if (allCats().some(function (x) { return x[0] === cn; })) { toast('이미 있는 분류입니다'); break; }
         S.cats[kind].push([cn, ci]); touchMeta(); save(); render(); syncSoon(); toast('「' + cn + '」 분류를 더했습니다');
         break;
-      case 'catreset': ask('분류를 처음 모습으로 되돌릴까요? 적힌 내역은 그대로입니다.', '되돌리기', function () { S.cats = fresh().cats; touchMeta(); save(); render(); syncSoon(); }); break;
+      case 'catreset': ask('분류를 처음 모습(생활비 · 고정비 · 용돈)으로 되돌릴까요? 없어지는 분류의 내역은 이 셋으로 옮깁니다.', '되돌리기', function () { S.cats = cats3(S.people); S.cat3 = 1; settle3(); touchMeta(); save(); render(); syncSoon(); }); break;
       case 'probe':
         var txt = $('probe').value.trim(), p2 = txt ? window.Parser.parseNotification({ pkg: '메시지', title: '', text: txt }) : null;
         $('probeOut').innerHTML = !txt ? '' : !p2 ? '<p class="help">돈이 오간 알림으로 보지 않았습니다. 결제 알림인데 이렇게 나오면 이 글을 보내 주세요.</p>'
@@ -2474,7 +2648,9 @@
   /* 판 번호를 적는 것은 「설정을 고친 것」이 아니다. touchMeta 를 부르지 않는다: 부르면 새 판으로 바꾼 뒤 처음 맞출 때
      이 휴대폰의 (어쩌면 오래된) 설정이 통째로 이긴다. 맞출 때 서버와 다르면 저절로 올라간다(sync.js 의 settle). */
   if (myVer() && verNum(myVer()) > verNum(S.ver)) { S.ver = myVer(); save(); }
+  if (settle3()) save();
   runFixedSoon();
+  if (!shared() && nightly()) save();
   pushRemind();
   render();
   ingest();
@@ -2487,7 +2663,7 @@
   }
   firstLook();
   doSync();
-  setInterval(function () { if (!document.hidden) doSync(); }, 30000);
+  setInterval(function () { if (document.hidden) return; if (shared()) doSync(); else if (S.tidyDay !== stamp() && nightly()) { save(); softRender(); } }, 30000);
   /* 여기까지 왔으면 제대로 열린 것이다. 알리지 않으면 휴대폰 쪽이 이 화면을 버리고 앱에 든 화면으로 돌아간다. */
   try { if (N && N.screensOk && !drawFail) N.screensOk(); } catch (e) {}
   lookScreens();

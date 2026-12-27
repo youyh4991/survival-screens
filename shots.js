@@ -65,12 +65,13 @@
       if (body.length > 3 && tail !== '원') {
         alt = parseInt(body.slice(0, -1), 10);
         if (/[28]$/.test(body)) { i = v; v = alt; alt = i; }
-      }
+      } else if (body.length > 1 && tail !== '원' && /[289]$/.test(body)) alt = parseInt(body.slice(0, -1), 10);   /* 「+1원」이 「+12」로 읽힌 것일 수 있다. 하루 합계로 가린다 */
     }
     return { v: v, alt: alt, sign: sign ? (sign === '+' ? '+' : '-') : '' };
   }
   /* right: 줄 전체가 화면 오른쪽에 있다(금액 칸). reach: 줄이 오른쪽 끝까지 닿는다(이름과 금액이 한 줄로 읽힘). */
   function amountOf(text, right, reach) {
+    if (right) text = text.replace(/^(\s*[+\-−–]\s*)[lI|](?=\s*(?:원|[^\s\d]{0,2})\s*$)/, '$11');   /* 「+1원」의 1 을 l 로 읽은 것 */
     var m = text.match(AMT), n, r;
     if (m) {
       r = { v: num(m[2]), alt: 0, sign: m[1] ? (m[1] === '+' ? '+' : '-') : '', idx: m.index, len: m[0].length, bare: false, loose: false };
@@ -81,8 +82,9 @@
     } else if ((m = text.match(AMT_BARE))) {
       r = { v: num(m[2]), alt: 0, sign: m[1] ? (m[1] === '+' ? '+' : '-') : '', idx: m.index, len: m[0].length, bare: true, loose: false };
     } else return null;
-    if (r.alt && (r.alt < 10 || r.alt > 99999999)) r.alt = 0;
-    if (r.v < 10 || r.v > 99999999) { if (!r.alt) return null; r.v = r.alt; r.alt = 0; }
+    /* 이자 1원 · 캐시백 3원도 내역이다. 예전에는 10원이 안 되면 버렸다. */
+    if (r.alt && (r.alt < 1 || r.alt > 99999999)) r.alt = 0;
+    if (r.v < 1 || r.v > 99999999) { if (!r.alt) return null; r.v = r.alt; r.alt = 0; }
     return r;
   }
   /* 한 줄에 적힌 금액 전부(뱅크샐러드 머리글의 하루 합계: 「+170,000원 -6,000원」이 「+170,000 -6,0002」로 읽힌다).
@@ -122,6 +124,75 @@
     return String(s || '').replace(/\s+/g, ' ').replace(/^[A-Za-z@#*○●◯]\s+(?=[가-힣])/, '').replace(/[\s.…·_]+$/, '').replace(/^[\s.…·_]+/, '').trim();
   }
 
+  /* ---------- 날짜 머리글과 하루 합계 ----------
+     뱅크샐러드 · 토스는 날짜 줄에 그날 쓴 돈의 합계(와 건수)를 같이 적는다: 「27일 일요일  -14,100원」「12월 27일  3건 14,100원」.
+     합계를 내역으로 넣으면 같은 돈을 두 번 세고, 날짜 줄이 그 내역에 딸려 가 아래 내역들의 날짜까지 틀린다. */
+  var COUNT = /^\s*(?:총|합계|지출|소비|결제|이용)?\s*\d{1,3}\s*건(?![가-힣])/;
+  var HEAD_WORDS = /총|합계|지출|소비|수입|결제|이용|오늘|어제|\d{1,3}\s*건|[·•|()]|,(?!\d)/g;
+  function headOf(text, now) {
+    if (TIME.test(text)) return null;
+    var n = new Date(now), m, date = 0, rest = '', wd = '일월화수목금토';
+    if ((m = text.match(/^\s*(오늘|어제|그저께|그제)(?=$|[\s·•,(+\-−–\d])/))) {
+      date = new Date(n.getFullYear(), n.getMonth(), n.getDate() - (m[1] === '오늘' ? 0 : m[1] === '어제' ? 1 : 2)).getTime();
+      rest = text.slice(m[0].length).replace(/^[\s·•,]*(?:20\d{2}\s*[.\/년]\s*)?\d{1,2}\s*[월.\/]\s*\d{1,2}\s*일?/, '').replace(/^\s*\(?[월화수목금토일](요일)?\)?(?=$|\s)/, '');
+    } else if ((m = text.match(/^\s*(?:(20\d{2})\s*[.\-\/년]\s*)?(\d{1,2})\s*(월|[.\/])\s*(\d{1,2})(?![\d,])\s*(일)?\s*[.]?/))) {
+      if ((m[3] === '월') !== !!m[5] && m[3] === '월') return null;
+      date = findDate((m[1] ? m[1] + '.' : '') + m[2] + '.' + m[4], now);
+      rest = text.slice(m[0].length);
+      rest = rest.replace(/^\s*[·•,]?\s*\(?\s*[월화수목금토일]\s*(요\s*일)?\s*\)?(?=$|[\s·•,\d+\-−–])/, '');
+    } else if ((m = text.match(/^\s*(\d{1,2})\s*일\s*[·•,]?\s*\(?\s*(?:([월화수목금토일])\s*(?:요\s*일)?|(오늘|어제))\s*\)?(?=$|[\s·•,\d+\-−–])/))) {
+      if (m[3]) date = new Date(n.getFullYear(), n.getMonth(), n.getDate() - (m[3] === '오늘' ? 0 : 1)).getTime();
+      else date = weekdayDate(+m[1], m[2], now, 0);
+      rest = text.slice(m[0].length);
+    } else return null;
+    if (!date) return null;
+    rest = rest.replace(HEAD_WORDS, ' ').trim();
+    if (/[가-힣A-Za-z]{2}/.test(rest.replace(/원/g, ''))) return null;   /* 날짜 뒤에 가게 이름이 있으면 그 내역의 날짜다 */
+    return { date: date, sums: rest ? signedAmounts(rest) : [] };
+  }
+  /* 금액 바로 아래 오른쪽에 작게 적힌 부호 없는 숫자는 잔액이다(토스 · 은행의 계좌 거래내역. 「잔액」이라는 말이 없을 때가 많다). */
+  function markBalances(lines, W) {
+    lines.forEach(function (b) {
+      if (!b.amt || b.amt.sign || b.r < W * 0.75) return;
+      b.bal = lines.some(function (a) { return a !== b && a.amt && a.amt.sign && a.b <= b.cy && b.top - a.b < a.h * 1.1 && Math.abs(a.r - b.r) < W * 0.03; });
+    });
+  }
+  /* 날짜 머리글을 찾아 sure(머리글이 틀림없음) · hdate · sums 를, 하루 합계인 금액 줄에 tot 을 적는다.
+     날짜와 금액이 한 줄에 있어도, 줄마다 날짜가 적힌 목록(「12.04  -5,600원」 아래에 가게)이면 합계가 아니다:
+     합계라면 그 아래에 날짜 없는 금액이 따로 있어야 한다. */
+  function markHeads(lines, W, now) {
+    var cand = [];
+    lines.forEach(function (x) {
+      var h = x.l < W * 0.32 && headOf(x.t, now);
+      if (!h) return;
+      var mates = lines.filter(function (y) { return y !== x && y.l > x.l && Math.abs(y.cy - x.cy) < Math.max(x.h, y.h) * 0.75; });
+      if (mates.some(function (y) { return !y.amt && !COUNT.test(y.t) && !signedAmounts(y.t).length && /[가-힣A-Za-z]{2}/.test(y.t.replace(HEAD_WORDS, ' ')); })) return;
+      var tots = mates.filter(function (y) { return y.amt || signedAmounts(y.t.replace(HEAD_WORDS, ' ')).length; });
+      cand.push({ x: x, date: h.date, tots: tots, sums: h.sums.concat(tots.reduce(function (a, y) { return a.concat(signedAmounts(y.t.replace(/^.*?\d\s*건\s*/, ''))); }, [])) });
+    });
+    cand.sort(function (a, b) { return a.x.top - b.x.top; });
+    var isTot = function (y) { return cand.some(function (c) { return c.x === y || c.tots.indexOf(y) >= 0; }); };
+    var withT = cand.filter(function (c) { return c.sums.length; }), fed = 0;
+    withT.forEach(function (c) {
+      var nx = cand[cand.indexOf(c) + 1];
+      if (lines.some(function (y) { return y.amt && !y.bal && !SKIP.test(y.t) && !isTot(y) && y.top > c.x.b && (!nx || y.b < nx.x.top + 4); })) fed++;
+    });
+    if (withT.length && fed && fed >= (withT.length - 1) * 0.5) withT.forEach(function (c) { c.x.sure = true; c.x.hdate = c.date; c.x.sums = c.sums; c.tots.forEach(function (y) { y.tot = true; }); });
+    if (cand.length) cand.forEach(function (c) { if (!c.sums.length && !c.tots.length && lines.some(function (y) { return y.sure; })) { c.x.sure = true; c.x.hdate = c.date; c.x.sums = []; } });
+    /* 「3건  -14,100원」처럼 건수와 함께 적힌 금액은 어디에 있든 합계다. 바로 위 머리글의 합계로 친다. */
+    lines.forEach(function (y) {
+      if (!y.amt || y.tot || y.sure) return;
+      var own = COUNT.test(y.t), mate = lines.some(function (z) { return z !== y && !z.amt && COUNT.test(z.t) && z.t.length < 12 && Math.abs(z.cy - y.cy) < Math.max(z.h, y.h) * 0.75; });
+      if (!own && !mate) return;
+      y.tot = true;
+      var up = null; lines.forEach(function (z) { if (z.b <= y.top + 4 && (z.sure || headOf(z.t, now) || WDH.test(z.t)) && (!up || z.top > up.top)) up = z; });
+      if (up) up.sums2 = (up.sums2 || []).concat(signedAmounts(y.t.replace(/^.*?\d\s*건\s*/, '')));
+    });
+  }
+  /* 머리글의 합계가 나간 돈만 적은 것이면(토스) 들어온 돈을 빼고 견준다. 뱅크샐러드는 둘을 따로 적는다. */
+  function onlyOut(sums) { return sums.length > 0 && sums.every(function (x) { return x.s < 0; }); }
+  function sumOut(list) { return list.reduce(function (n, o) { return o.type === 'in' ? n : n - o.amount; }, 0); }
+
   /* ---------- 뱅크샐러드의 가계부 내역 화면 ----------
      「4일 금요일   +170,000원 -6,000원」 머리글 아래에
        가게 이름                    -5,000원
@@ -145,8 +216,11 @@
     if (month) { var y = n.getFullYear(), t = new Date(y, month - 1, day).getTime(); if (t > now + 2 * 86400000) t = new Date(y - 1, month - 1, day).getTime(); return t; }
     return 0;
   }
+  var METHOD = /카드|통장|계좌|페이$|페이\s|머니|뱅크|은행|체크|신용|현금|예금/;
   function splitCat(line, known) {
-    var parts = line.split(SEP).map(function (s) { return s.trim(); }).filter(Boolean);
+    var parts = line.split(SEP).map(function (s) { return s.trim(); }).filter(Boolean), isCat = function (w) { return (known || []).concat(BS_CATS).indexOf(w) >= 0; };
+    /* 토스에는 분류가 없고 결제 수단만 있다. 「토스뱅크 카드」를 분류로 만들지 않는다. */
+    if (parts.length && !isCat(parts[0]) && METHOD.test(parts.length > 1 ? parts[0] : line.split(' ')[0]) && !(known || []).concat(BS_CATS).some(function (c) { return c && line.indexOf(c + ' ') === 0; })) return { cat: '', via: parts.join(' ') };
     if (parts.length > 1) return { cat: parts[0], via: parts.slice(1).join(' ') };
     var all = (known || []).concat(BS_CATS).sort(function (a, b) { return b.length - a.length; });
     for (var i = 0; i < all.length; i++) if (all[i] && line.indexOf(all[i]) === 0) return { cat: all[i], via: line.slice(all[i].length).trim() };
@@ -162,14 +236,30 @@
     });
     return wants;
   }
+  /* 머리글의 한 글자가 틀리게 읽힌 것(「26일 토묘일」「262 토요일」). 못 알아보면 하루 합계가 내역으로 들어간다. */
+  function fuzzyHead(x, W, now) {
+    if (x.l > W * 0.32) return null;
+    var m = x.t.match(/^\s*(?:(\d{1,2})\s*월\s*)?(\d{1,2})\s*(\S?)\s*\(?\s*(\S)\s*(요\s*일|\S일|요\S)(?=$|[\s)·•,\d+\-−–])/);
+    if (!m) return null;
+    var known = '월화수목금토일'.indexOf(m[4]) >= 0;
+    if (!known && !/^요\s*일$/.test(m[5])) return null;
+    if (/[가-힣A-Za-z]{2}/.test(x.t.slice(m[0].length).replace(HEAD_WORDS, ' ').replace(/원/g, ''))) return null;
+    var days = [+m[2]], mon = m[1] ? +m[1] : 0, date = 0;
+    if (m[2].length === 2 && m[3] !== '일') days.push(+m[2].charAt(0));   /* 「2일」을 「22」로 읽음 */
+    if (known) days.some(function (d) { return (date = weekdayDate(d, m[4], now, mon)); });
+    if (!date) { var n = new Date(now), k, t; for (k = 0; k < 3 && !date; k++) { t = new Date(n.getFullYear(), n.getMonth() - k, days[0]); if (t.getDate() === days[0] && t.getTime() <= now) date = t.getTime(); } }
+    return date ? { date: date, len: m[0].length } : null;
+  }
   function parseBanksalad(lines, W, now, opts) {
     var heads = [];
+    lines.forEach(function (x) { if (WDH.test(x.t)) return; var f = fuzzyHead(x, W, now); if (f) { x.head = true; x.hdate = f.date; x.rest = x.t.slice(f.len); heads.push(x); } else if (x.sure && x.hdate) { x.head = true; x.rest = ''; x.sums0 = x.sums; heads.push(x); } });
     lines.forEach(function (x) { var m = x.t.match(WDH); if (m) { x.head = true; x.hdate = weekdayDate(+m[2], m[3], now, m[1] ? +m[1] : 0); x.rest = x.t.slice(m[0].length); heads.push(x); } });
+    heads.sort(function (p, q) { return p.top - q.top; });
     var onHead = function (x) { return heads.some(function (h) { return Math.abs(h.cy - x.cy) < Math.max(h.h, x.h) * 0.9; }); };
     heads.forEach(function (h) {
       var txt = h.rest;
       lines.forEach(function (x) { if (x !== h && !x.head && Math.abs(h.cy - x.cy) < Math.max(h.h, x.h) * 0.9) txt += ' ' + x.t; });
-      h.sums = signedAmounts(txt);
+      h.sums = h.sums0 || signedAmounts(txt.replace(HEAD_WORDS, ' ')).concat(h.sums2 || []);
     });
     /* 금액 칸에 부호와 숫자로 시작하는데 금액으로 풀리지 않는 줄(「-391,784원」이 「-394구84원」으로 읽힘)도 내역으로 잡아 둔다.
        금액은 아래에서 하루 합계로 거꾸로 셈한다. */
@@ -177,7 +267,7 @@
       var m = !x.amt && !x.head && x.r > W * 0.75 && x.l > W * 0.4 && x.t.match(/^\s*([+\-−–])\s*\d/);
       if (m) x.amt = { v: 0, alt: 0, sign: m[1] === '+' ? '+' : '-', idx: 0, len: x.t.length, bare: false, loose: true, unknown: true };
     });
-    var rows = lines.filter(function (x) { return x.amt && !x.head && !onHead(x) && (x.r > W * 0.6 || !x.amt.bare); });
+    var rows = lines.filter(function (x) { return x.amt && !x.head && !x.tot && !x.bal && !onHead(x) && (x.r > W * 0.6 || !x.amt.bare); });
     /* 첫 날짜 머리글보다 위는 내역이 아닐 수 있다: 맨 위 요약(「지출 486,213원」「남은 예산 2,413,787원」)과 광고.
        화면 맨 위에만 있는 글(목록 · 달력 · 필터 · 남은 예산 …)이 보이면 그 아래부터가 내역이다.
        그런 글이 없으면 앞 그림에서 이어진 내역이므로 그대로 둔다. */
@@ -185,6 +275,10 @@
       var firstTop = heads[0].top, cutY = 0;
       lines.forEach(function (x) { if (x.b < firstTop && BS_TOP.test(x.t)) cutY = Math.max(cutY, x.b); });
       if (cutY) rows = rows.filter(function (a) { return a.top >= firstTop || a.cy > cutY + a.h; });
+      /* 달력 보기: 첫 머리글 위에 날짜 숫자들이 가로로 늘어서 있으면(한 줄에 넷 이상) 그 위의 금액은 달력 칸의 하루 합계다. */
+      var cells = lines.filter(function (x) { return x.b < firstTop && /^\d{1,2}(\s+\d{1,2})*$/.test(x.t); }), grid = 0;
+      cells.forEach(function (c) { var n = cells.reduce(function (k, y) { return Math.abs(y.cy - c.cy) < c.h ? k + y.t.split(' ').length : k; }, 0); if (n >= 4) grid++; });
+      if (grid >= 2) rows = rows.filter(function (a) { return a.top >= firstTop; });
     }
     /* 내역의 금액은 오른쪽 끝에 줄 맞춰 있다. 그 줄에서 크게 벗어난 숫자(광고 속 금액 등)는 내역이 아니다. */
     if (rows.length >= 4) {
@@ -253,6 +347,15 @@
       var blk = blockOf(a, rows[k + 1]), zone = blk.zone, subs = blk.subs, hd = blk.hd, head = blk.head;
       var inline = cleanName(a.t.slice(0, a.amt.idx));
       var same = zone.filter(function (x) { return Math.abs(x.cy - a.cy) < a.h * 0.75 && x.l < a.l && !(x.r < W * 0.22 && x.t.length <= 2); }).sort(function (p, q) { return p.l - q.l; });
+      /* 금액이 두 줄의 가운데 높이에 있는 화면(토스): 왼쪽의 윗줄이 가게, 아랫줄이 결제 수단이다. 한 이름으로 붙이지 않는다. */
+      if (same.length > 1) {
+        var topRow = same.reduce(function (m, x) { return x.cy < m.cy ? x : m; }, same[0]), low = same.filter(function (x) { return x.cy - topRow.cy > topRow.h * 0.7; });
+        if (low.length) {
+          same = same.filter(function (x) { return low.indexOf(x) < 0; });
+          subs = subs.map(function (g) { return { cy: g.cy, h: g.h, parts: g.parts.filter(function (x) { return low.indexOf(x) < 0; }) }; }).filter(function (g) { return g.parts.length; });
+          subs.unshift({ cy: low[0].cy, h: low[0].h, parts: low });
+        }
+      }
       var shop = tidy((same.length ? same.map(function (x) { return x.t; }).join(' ') + ' ' : '') + inline);
       var cancel = zone.some(function (x) { return /취소/.test(x.t) && x.l > W * 0.5; }) || /취소/.test(a.t);
       var catLine = subText(subs[0]), memo = subs[1] ? subs[1].parts.map(function (x) { return x.t; }).join(' ') : '';
@@ -289,6 +392,7 @@
       if (!h.sums.length || !h.hdate) return;
       /* 머리글의 합계로 볼 수 있는 값들. 맨 앞이 읽은 그대로(부호를 못 읽은 숫자는 나간 돈으로 봄). */
       var wants = wantsOf(h.sums);
+      if (onlyOut(h.sums)) { var inn = netOf(mine) - sumOut(mine); if (inn) wants = wants.concat(wants.map(function (w) { return w + inn; })); }
       var ok = false, want = wants[0], fixed = 0;
       /* 금액을 아는 내역만으로 합이 맞는지(둘로 읽히는 금액은 바꿔 가며) */
       var balance = function (list) {
@@ -317,7 +421,7 @@
         wants.some(function (w) {
           var need = (w - netOf(known)) * sgn(u);
           if (u._orph && need < 0) need = -need; else if (u._orph && u._cancel) return false;
-          if (need < 10 || need > 99999999 || (!u._orph && String(need).charAt(0) !== lead)) return false;
+          if (need < 1 || need > 99999999 || (!u._orph && String(need).charAt(0) !== lead)) return false;
           if (u._orph && (w - netOf(known)) * sgn(u) < 0) u.type = u.type === 'in' ? 'out' : 'in';
           u.amount = need; u._unk = false; u.fix = 'sum'; ok = true; want = w; fixed++;
           return true;
@@ -331,7 +435,7 @@
           known.forEach(function (o) {
             if (!o._cancel) return;
             var to = o.amount + diff * sgn(o), a = String(o.amount), b = String(to), k, at = -1;
-            if (to < 10 || a.length !== b.length) return;
+            if (to < 1 || a.length !== b.length) return;
             for (k = 0; k < a.length; k++) if (a.charAt(k) !== b.charAt(k)) { if (at >= 0) return; at = k; }
             if (at >= 0 && CONFUSE[a.charAt(at) + b.charAt(at)]) cands.push({ o: o, to: to, w: w });
           });
@@ -347,7 +451,7 @@
     out.forEach(function (o) { if (o._differ && !o.fix && o.chk !== 'ok') { o.fix = 'strike'; o.chk = 'fix'; } });
     out.forEach(function (o) { if (o._unk) o.noAmt = true; delete o._head; delete o._alts; delete o._differ; delete o._unk; delete o._orph; delete o._cancel; delete o._txt; });
     if (out.length) out[out.length - 1].edge = true;   /* 화면 맨 아래 내역: 메모나 「결제 취소」가 잘렸을 수 있다 */
-    return { items: out, kind: 'banksalad', days: days, heads: heads.filter(function (h) { return h.hdate; }).map(function (h) { return { date: h.hdate, top: h.top, wants: h.sums.length ? wantsOf(h.sums) : null }; }) };
+    return { items: out, kind: 'banksalad', days: days, heads: heads.filter(function (h) { return h.hdate; }).map(function (h) { return { date: h.hdate, top: h.top, wants: h.sums.length ? wantsOf(h.sums) : null, out: onlyOut(h.sums) }; }) };
   }
 
   function readShot(shot, now, opts) {
@@ -359,11 +463,15 @@
     lines.forEach(function (x) { x.h = Math.max(1, x.b - x.top); x.cy = (x.top + x.b) / 2; x.amt = amountOf(x.t, x.r > W * 0.75 && x.l > W * 0.4, x.r > W * 0.75); if (x.t2) strikeAmount(x, W); });
     fixTimes(lines, W);
     lines.forEach(function (x) { x.date = findDate(x.t, now); });
+    markBalances(lines, W);
+    markHeads(lines, W, now);
+    var first = parseAmountFirst(lines, W, now);
+    if (first) return first;
     if ((opts && opts.bs) || lines.some(function (x) { return WDH.test(x.t); })) return parseBanksalad(lines, W, now, opts);
 
     /* 금액이 적힌 줄을 고른다. 잔액 · 합계처럼 내역이 아닌 숫자는 버린다. */
     var rows = lines.filter(function (x) {
-      if (!x.amt) return false;
+      if (!x.amt || x.tot || x.sure || x.bal) return false;
       if (SKIP.test(x.t)) return false;
       if (x.amt.bare && x.l < W * 0.45) return false;
       return true;
@@ -387,6 +495,8 @@
 
     /* 금액 줄이 아닌 글은 가장 가까운 금액 줄에 딸린 것으로 본다. 날짜만 적힌 머리글은 어디에도 딸리지 않는다. */
     lines.forEach(function (x) {
+      if (x.tot || x.bal) return;
+      if (x.sure) { x.head = true; x.date = x.hdate; return; }
       x.head = !!x.date && !x.amt && cleanName(x.t).replace(/[()월화수목금토일요\s오늘어제]/g, '').length < 2;
       if (rows.indexOf(x) >= 0) return;
       var best = null, bd = 1e9;
@@ -396,12 +506,12 @@
       if (x.head) return;
       x.own = best;
     });
-    var out = [], headDate = 0, li = 0;
+    var out = [], headDate = 0, headLine = null, li = 0;
     rows.forEach(function (a, k) {
       /* 이 금액 줄보다 위에 있는 날짜 머리글 가운데 가장 가까운 것 */
       for (; li < lines.length && lines[li].top <= a.top + a.h * 0.5; li++) {
         var x = lines[li];
-        if (x.head) headDate = x.date;
+        if (x.head) { headDate = x.date; headLine = x; }
       }
       var prev = rows[k - 1], next = rows[k + 1];
       var topLim = prev ? Math.max(prev.b, a.top - a.h * 3.2) : a.top - a.h * 3.2;
@@ -438,9 +548,62 @@
       var ts = date + (time ? (time[0] * 60 + time[1]) * 60000 : 12 * 3600000);
       var type = a.amt.sign === '+' || (/입금|환급|급여|받은|받음/.test(text) && a.amt.sign !== '-') ? 'in' : 'out';
       var method = /출금|이체|송금|입금|계좌|통장/.test(text) ? '계좌' : /삼성\s*페이/.test(text) ? '삼성페이' : '카드';
-      out.push({ ts: ts, amount: a.amt.v, type: type, memo: name, method: method, hasTime: !!time, hasDate: hasDate, raw: text.slice(0, 200) });
+      out.push({ ts: ts, amount: a.amt.v, type: type, memo: name, method: method, hasTime: !!time, hasDate: hasDate, raw: text.slice(0, 200), _head: headLine, _alt: a.amt.alt });
     });
-    return { items: out, kind: 'list', days: [] };
+    return { items: out, kind: 'list', days: checkDays(out) };
+  }
+  /* 머리글의 하루 합계와 견준다. 화면마다 합계가 뜻하는 것(나간 돈만 · 오간 돈의 차)이 달라, 맞는 날이 하나라도 있어야
+     안 맞는 날을 「합계가 다름」으로 알린다. 둘로 읽히는 금액은 합계가 맞는 쪽으로 고른다. */
+  function checkDays(out) {
+    var heads = [], days = [], any = false;
+    out.forEach(function (o) { if (o._head && heads.indexOf(o._head) < 0) heads.push(o._head); });
+    heads.forEach(function (h, i) {
+      var sums = (h.sums || []).concat(h.sums2 || []), mine = out.filter(function (o) { return o._head === h; });
+      if (!sums.length || !mine.length) return;
+      var wants = wantsOf(sums), net = function () { return mine.reduce(function (n, o) { return n + (o.type === 'in' ? o.amount : -o.amount); }, 0); };
+      var fits = function () { var a = net(), b = sumOut(mine); return wants.indexOf(a) >= 0 || wants.indexOf(b) >= 0; };
+      var ok = fits();
+      if (!ok) ok = mine.some(function (o) { if (!o._alt) return false; var was = o.amount; o.amount = o._alt; if (fits()) return true; o.amount = was; return false; });
+      any = any || ok;
+      days.push({ date: h.hdate || h.date, ok: ok, want: ok ? net() : wants[0], got: net(), n: mine.length, fixed: 0, last: i === heads.length - 1, mine: mine });
+    });
+    days = days.filter(function (d) { return d.ok || (any && !d.last); });
+    days.forEach(function (d) { d.mine.forEach(function (o) { o.chk = d.ok ? 'ok' : 'bad'; }); delete d.mine; delete d.last; });
+    out.forEach(function (o) { delete o._head; delete o._alt; });
+    return days;
+  }
+
+  /* ---------- 금액이 윗줄에 굵게, 그 아래에 「가게 | 결제 수단」이 적힌 화면(토스의 소비 내역) ----------
+     금액이 왼쪽에 줄 맞춰 있고 그 바로 아래에 글이 딸려 있을 때만 이 길로 간다. */
+  function parseAmountFirst(lines, W, now) {
+    var left = lines.filter(function (x) { return !x.sure && !x.tot && x.l < W * 0.4 && x.r < W * 0.72 && /^\s*[+\-−–~]\s*[\dlI|]/.test(x.t) && !TIME.test(x.t); });
+    var a0 = left.map(function (x) { return { x: x, amt: amountOf(x.t, true, true) }; }).filter(function (o) { return o.amt; });
+    var under = function (x) { return lines.filter(function (y) { return !y.sure && !y.tot && y !== x && y.cy > x.cy + x.h * 0.4 && y.top - x.b < x.h * 1.2 && y.l > x.l - W * 0.04 && y.l < W * 0.8 && /[가-힣A-Za-z]{2}/.test(y.t); }); };
+    a0 = a0.filter(function (o) { o.sub = under(o.x); return o.sub.length; });
+    if (!a0.length) return null;
+    var rightN = lines.filter(function (x) { return x.amt && x.amt.sign && !x.tot && !x.sure && !x.bal && x.l > W * 0.5; }).length;
+    var col = a0.filter(function (o) { return a0.filter(function (p) { return Math.abs(p.x.l - o.x.l) < W * 0.03; }).length >= a0.length * 0.6; });
+    if (col.length < Math.max(1, rightN + 1) || (col.length < 2 && !lines.some(function (x) { return x.sure; }))) return null;
+    var out = [];
+    col.forEach(function (o, k) {
+      var nx = col[k + 1], head = null, x = o.x;
+      lines.forEach(function (h) { if ((h.sure || headOf(h.t, now)) && h.top < x.top && (!head || h.top > head.top)) head = h; });
+      var sub = o.sub.filter(function (y) { return !nx || y.cy < nx.x.top; }).sort(function (p, q) { return Math.abs(p.cy - q.cy) < p.h * 0.6 ? p.l - q.l : p.cy - q.cy; });
+      if (!sub.length) return;
+      var row = sub.filter(function (y) { return Math.abs(y.cy - sub[0].cy) < y.h * 0.6; }).map(function (y) { return y.t; }).join(' | ');
+      var time = null, m = (row + ' ' + x.t).match(TIME); if (m) time = [+m[1], +m[2]];
+      var parts = row.replace(/\d{1,2}\s*:\s*\d{2}/g, ' ').split(/\s*[|│ㅣ¦·•]\s*|\s+[Il1!]\s+/).map(function (p) { return p.trim(); }).filter(Boolean);
+      /* 가운데 줄(|)을 못 읽어 「통장 이자 토스뱅크 카드」로 붙은 것 */
+      var glued = parts.length === 1 && parts[0].match(/^(.*\S)\s+(\S*(?:뱅크|은행)\s?(?:체크)?(?:카드|통장)|\S{2,}카드|\S{2,}페이)$/);
+      if (glued && glued[1].length >= 2) parts = [glued[1], glued[2]];
+      var name = tidy(cleanName(parts[0] || '')), via = parts.slice(1).join(' ');
+      if (!name || /취소|거절/.test(x.t + ' ' + row)) return;
+      var hd = head ? (head.sure ? head.hdate : headOf(head.t, now).date) : 0, date = hd, n = new Date(now);
+      if (!date) date = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+      out.push({ ts: date + (time ? (time[0] * 60 + time[1]) * 60000 : 12 * 3600000), amount: o.amt.v, type: o.amt.sign === '+' ? 'in' : 'out', memo: name, shop: name, cat: '', via: via, method: /통장|계좌/.test(via) ? '계좌' : /페이|머니/.test(via) ? '기타' : '카드',
+        hasTime: !!time, hasDate: !!hd, raw: (x.t + ' ' + row).slice(0, 200), _head: head, _alt: o.amt.alt });
+    });
+    return out.length ? { items: out, kind: 'list', days: checkDays(out) } : null;
   }
   function parseShot(shot, now, opts) { return readShot(shot, now, opts).items; }
 
@@ -555,7 +718,7 @@
     left.forEach(function (x) { for (i = 0; i < order.length && order[i].i !== x.i - 1; i++); order.splice(Math.min(order.length, i + 1), 0, x); });
     /* 날짜마다 적힌 합계(여러 장에 나오면 처음 읽힌 것) */
     var heads = {}, dates = [];
-    order.forEach(function (x) { x.r.heads.forEach(function (h) { var key = dayKey(h.date); if (!heads[key]) { heads[key] = { date: h.date, wants: h.wants }; dates.push(h.date); } else if (!heads[key].wants) heads[key].wants = h.wants; }); });
+    order.forEach(function (x) { x.r.heads.forEach(function (h) { var key = dayKey(h.date); if (!heads[key]) { heads[key] = { date: h.date, wants: h.wants, out: h.out }; dates.push(h.date); } else if (!heads[key].wants) { heads[key].wants = h.wants; heads[key].out = h.out; } }); });
     dates.sort(function (a, b) { return a - b; });
     var netAt = function (list, d) { return list.reduce(function (n, t) { return midnight(t.ts) === d ? n + (t.type === 'in' ? t.amount : -t.amount) : n; }, 0); };
     var M = [];
@@ -595,7 +758,7 @@
     Object.keys(heads).forEach(function (key) {
       var h = heads[key], mine = M.filter(function (t) { return t.hasDate && midnight(t.ts) === h.date; }), known = mine.filter(function (t) { return !t.noAmt; });
       if (!h.wants) return;
-      var net = netAt(known, h.date), ok = known.length === mine.length && h.wants.indexOf(net) >= 0;
+      var net = netAt(known, h.date), ok = known.length === mine.length && (h.wants.indexOf(net) >= 0 || (h.out && h.wants.indexOf(sumOut(known)) >= 0));
       if (!ok && h.date === low) return;
       days.push({ date: h.date, ok: ok, want: ok ? net : h.wants[0], got: net, n: mine.length, fixed: mine.filter(function (t) { return t.chk === 'fix'; }).length });
       mine.forEach(function (t) { if (t.chk !== 'fix') t.chk = ok ? 'ok' : 'bad'; });
