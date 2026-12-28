@@ -190,6 +190,10 @@
     });
   }
   /* 머리글의 합계가 나간 돈만 적은 것이면(토스) 들어온 돈을 빼고 견준다. 뱅크샐러드는 둘을 따로 적는다. */
+  /* 뱅크샐러드의 「카드대금」「이체」: 쓴 돈이 아니라 내 돈이 옮겨 간 것이다(카드로 쓴 내역과 두 번 세지 않게 합계에서 뺀다). */
+  var TRANSFER = /^(카드\s*대금|(내\s*)?(계좌\s*)?이체)$/;
+  function isTransfer(cat) { return TRANSFER.test(String(cat || '').trim()); }
+  function movedSum(list) { return list.reduce(function (n, o) { return isTransfer(o.cat) ? n + (o.type === 'in' ? o.amount : -o.amount) : n; }, 0); }
   function onlyOut(sums) { return sums.length > 0 && sums.every(function (x) { return x.s < 0; }); }
   function sumOut(list) { return list.reduce(function (n, o) { return o.type === 'in' ? n : n - o.amount; }, 0); }
 
@@ -393,6 +397,8 @@
       /* 머리글의 합계로 볼 수 있는 값들. 맨 앞이 읽은 그대로(부호를 못 읽은 숫자는 나간 돈으로 봄). */
       var wants = wantsOf(h.sums);
       if (onlyOut(h.sums)) { var inn = netOf(mine) - sumOut(mine); if (inn) wants = wants.concat(wants.map(function (w) { return w + inn; })); }
+      /* 화면의 하루 합계에 카드대금 · 이체가 들어 있지 않을 수도 있다 */
+      var mv = movedSum(mine); if (mv) wants = wants.concat(wants.map(function (w) { return w + mv; }));
       var ok = false, want = wants[0], fixed = 0;
       /* 금액을 아는 내역만으로 합이 맞는지(둘로 읽히는 금액은 바꿔 가며) */
       var balance = function (list) {
@@ -758,7 +764,7 @@
     Object.keys(heads).forEach(function (key) {
       var h = heads[key], mine = M.filter(function (t) { return t.hasDate && midnight(t.ts) === h.date; }), known = mine.filter(function (t) { return !t.noAmt; });
       if (!h.wants) return;
-      var net = netAt(known, h.date), ok = known.length === mine.length && (h.wants.indexOf(net) >= 0 || (h.out && h.wants.indexOf(sumOut(known)) >= 0));
+      var net = netAt(known, h.date), ok = known.length === mine.length && (h.wants.indexOf(net) >= 0 || (h.out && h.wants.indexOf(sumOut(known)) >= 0) || (movedSum(known) !== 0 && h.wants.indexOf(net - movedSum(known)) >= 0));
       if (!ok && h.date === low) return;
       days.push({ date: h.date, ok: ok, want: ok ? net : h.wants[0], got: net, n: mine.length, fixed: mine.filter(function (t) { return t.chk === 'fix'; }).length });
       mine.forEach(function (t) { if (t.chk !== 'fix') t.chk = ok ? 'ok' : 'bad'; });
@@ -830,7 +836,7 @@
     }).join('\n\n');
   }
 
-  var api = { parseShot: parseShot, parseShots: parseShots, read: read, textOf: textOf };
+  var api = { parseShot: parseShot, parseShots: parseShots, read: read, textOf: textOf, isTransfer: isTransfer };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Shots = api;
 })(typeof window !== 'undefined' ? window : globalThis);

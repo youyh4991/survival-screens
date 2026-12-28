@@ -571,7 +571,7 @@
       if (!f.hasTime) t.nt = 1;
       if (f.via && (f.method === '카드' || f.method === '계좌')) t.card = f.via.replace(/[-…. ]+$/, '').slice(0, 14);
       if (f.shop && f.shop !== memo) t.shop = f.shop;
-      if (f.transfer || f.excl) t.x = 1;
+      if (f.transfer || f.excl || window.Shots.isTransfer(f.cat)) t.x = 1;
       if (read0 && memo !== read0) t.n0 = read0;
       /* sumFix: 금액을 하루 합계에 맞춰 채우거나 고친 것(twice: 줄이 그어진 금액을 두 번 읽은 값이 달랐고 합계로 가리지 못한 것),
          noAmt: 금액을 못 읽은 것. 모두 사용자가 봐야 한다. */
@@ -647,7 +647,7 @@
           (!s ? '<small>합계와 견주지 못함</small>' : !s.ok ? '<small class="neg">⚠ 합계와 ' + won(Math.abs(s.want - s.got)) + '원 차이</small>' : s.fixed ? '<small class="in">합계에 맞춰 넣음 · 확인</small>' : '<small class="good">✓ 합계 맞음</small>') + '</div>';
       }
       /* 표시(이미 있음 · 금액 확인 …)는 이름이 길어도 잘리지 않게 한다: 이름 쪽이 먼저 줄어든다 */
-      var tags = (it.dup ? '<span class="tag dup">이미 있음</span>' : '') + (it.tr ? '<span class="tag fix">이체</span>' : '') + (it.noAmt ? '<span class="tag dup">금액 못 읽음</span>' : it.sumFix ? '<span class="tag fix">금액 확인</span>' : s && !s.ok ? '<span class="tag dup">합계 확인</span>' : '');
+      var tags = (it.dup ? '<span class="tag dup">이미 있음</span>' : '') + (it.tr ? '<span class="tag fix">이체</span>' : t.x ? '<span class="tag off">합계 제외</span>' : '') + (it.noAmt ? '<span class="tag dup">금액 못 읽음</span>' : it.sumFix ? '<span class="tag fix">금액 확인</span>' : s && !s.ok ? '<span class="tag dup">합계 확인</span>' : '');
       h += '<div class="tx shot' + (it.on ? ' on' : '') + '"><button class="pick" data-shot="' + i + '"><div class="chk">' + (it.on ? '✓' : '') + '</div><div class="mid">' +
         (tags ? '<div class="name tg"><span class="nm">' + esc(t.memo) + '</span>' + tags + '</div>' : '<div class="name">' + esc(t.memo) + '</div>') + '<div class="meta">' +
         (d.getMonth() + 1) + '월 ' + d.getDate() + '일(' + DAYS[d.getDay()] + ')' + (t.nt ? '' : ' ' + hm(t.ts)) + (it.noDate && !it.dateSet ? ' <b class="neg">날짜 못 읽음</b>' : it.guess ? ' (날짜 짐작)' : '') + ' · ' + catPicture(t.cat, t.type || 'out', icon(t.cat) === '💸' ? NEWICON[t.cat] : '') + ' ' + esc(t.cat) + ' · ' + esc(t.method) +
@@ -1617,7 +1617,7 @@
     saving = true; setTimeout(function () { saving = false; }, 400);
     form.amount = form._neg && form.type === 'out' ? -amt : amt;
     form.memo = $('fMemo').value.trim();
-    if (form.excl !== undefined) { if (form.excl === '1') form.x = 1; else delete form.x; delete form.excl; }
+    if (form.excl !== undefined) { form.xk = 1; /* 사용자가 고른 것: 저절로 바꾸지 않는다 */ if (form.excl === '1') form.x = 1; else delete form.x; delete form.excl; }
     var ts = new Date($('fTs').value).getTime();
     if (!isNaN(ts)) form.ts = ts;
     if (form.memo && form.type === 'out' && form.cat !== form._cat0 && !form._new && form._shot == null) { S.rules[form.memo] = ruleOf(form.cat); touchMeta(); }
@@ -1860,6 +1860,8 @@
     };
     if (three()) {
       S.tx.forEach(function (t) { if (!t.d && each(t)) { nudge(t); n++; } });
+      /* 카드대금 · 이체는 쓴 돈 합계에서 뺀다(2026-12-28 사용자가 정함). 전에 캡처로 넣은 것도. xk: 합계에 넣을지 사용자가 직접 고른 것. */
+      S.tx.forEach(function (t) { if (!t.d && t.shot && !t.x && !t.xk && window.Shots.isTransfer(t.c0)) { t.x = 1; nudge(t); n++; } });
       S.pending.forEach(function (t) { if (each(t)) n++; });
       S.fixed.forEach(function (f) { var kind = f.type === 'in' ? 'in' : 'out', c; if (S.cats[kind].some(function (x) { return x[0] === f.cat; })) return; c = mapCat(kind, f.cat, f.who, f.name); f.cat = kind === 'out' && !isAlCat(kind, c) ? real('out', '고정비') || c : c; n++; });
     }
@@ -2107,8 +2109,9 @@
 
   /* ---------- 처음 안내 · 새로 바뀐 것 · 문제 보내기 ---------- */
   /* 넷째 칸은 그 소식이 실린 번호(없으면 1). 새 판으로 바꾼 사람에게는 아직 못 본 번호의 소식만 보여 준다. */
-  var NEWS_N = 9;
+  var NEWS_N = 10;
   var NEWS = [
+    ['🔁', '카드대금과 이체는 합계에서 뺍니다', '캡처에 카드대금이나 이체로 적힌 것은 목록에는 남기고 쓴 돈 합계에는 넣지 않습니다. 전에 넣은 것도 뺐습니다. 실제로 쓴 돈이면 그 내역을 눌러 「합계에 넣기」를 고르세요.', 10],
     ['🩹', '겹친 내역 정리를 바로잡았습니다', '하루에 같은 곳에서 같은 금액을 두 번 쓴 것까지 겹친 것으로 보고 지울 수 있었습니다. 그렇게 지운 것은 되살렸고, 있으면 첫 화면에서 맞는지 여쭤봅니다.', 9],
     ['🗂️', '분류를 셋으로 줄였습니다', '생활비 · 고정비 · 용돈으로만 나눕니다. 용돈은 두 사람 것을 이름과 그림으로 따로 둡니다. 경조사비와 선물은 용돈으로 옮겼습니다. 어디로 옮겼는지는 설정 → 분류 묶음에서 보고 바꿀 수 있습니다.', 8],
     ['🧮', '하루 합계를 두 번 세지 않습니다', '뱅크샐러드와 토스 캡처의 날짜 옆에 적힌 하루 합계가 내역으로 들어가던 것을 고쳤습니다. 토스 화면의 날짜와 1원, 3원 같은 작은 이자도 읽습니다.', 8],
