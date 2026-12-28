@@ -385,7 +385,7 @@ button.li { width: 100%; text-align: left; } button.li:active { opacity: .6; }
 .chip .sw { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 .chip.ed > span { padding: 2px 0; }
 .ins p b { display: block; } .ins p > b + small { margin-top: 2px; line-height: 1.5; }
-.card .ins p b { display: inline; }
+.card .ins p b, .leaksay p b { display: inline; }
 
 /* 글자를 키워 화면이 좁아졌을 때(보이는 폭 300 아래): 여백과 그림을 줄여 글자 자리를 낸다 */
 .narrow main { padding-left: 10px; padding-right: 10px; }

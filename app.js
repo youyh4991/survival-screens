@@ -1059,6 +1059,98 @@
     return '<div class="card"><h3>소비 분석</h3>' + out.map(function (o) { return '<div class="ins"><span class="ico sm">' + uiPicture(o[0]) + '</span><p>' + o[1] + '</p></div>'; }).join('') + '</div>';
   }
 
+  /* ---------- 새는 돈 찾기: 지난 30일에서 수수료 · 구독 · 자주 쓰는 작은 돈을 모아 보여 준다 ----------
+     이번 달만 보면 월초에 볼 것이 없으므로 늘 오늘까지 30일을 본다. 내역 하나는 한 줄에만 센다.
+     쓸데없는 돈이라고 단정하지 않는다. 필요한 돈이면 「괜찮은 돈(✕)」을 눌러 이 휴대폰에서 다시 묻지 않게 한다. */
+  var LEAK_DAYS = 30;
+  var LEAK_FEE = /수수료|연체|할부\s*이자|현금\s*서비스|리볼빙|과태료|범칙금/;
+  var LEAK_SUB = /구독|정기\s*결제|멤버십|넷플릭스|netflix|유튜브|youtube|디즈니\s*(플러스|\+)|disney|티빙|tving|웨이브|wavve|왓챠|쿠팡\s*와우|와우\s*멤버|멜론|지니뮤직|스포티파이|spotify|애플\s*(뮤직|티비)|apple\.com|icloud|구글\s*(원|플레이)|google\s*(one|play)|openai|chatgpt|claude|anthropic|밀리의\s*서재|어도비|adobe/i;
+  var LEAK_KIND = [
+    ['배달', '🛵', /배달|배민|우아한\s*형제|쿠팡\s*이츠|요기요|땡겨요/, null],
+    ['카페 · 간식', '☕', /카페|커피|스타벅스|투썸|이디야|메가엠지씨|컴포즈|빽다방|폴\s*바셋|할리스|파스쿠찌|공차|더벤티|매머드|탐앤탐스/, /pc|피씨|스터디|키즈|만화/i],
+    ['편의점', '🏪', /편의점|(^|[^a-z])cu(?![a-z])|씨유|gs\s*25|지에스\s*25|세븐\s*일레븐|이마트\s*24|미니스톱/i, null],
+    ['택시', '🚕', /택시|카카오\s*t(?![a-z])|우버|uber/i, /주차|대리/]
+  ];
+  /* 자주 가도 줄이라고 할 수 없는 곳은 가게별 줄에서 뺀다 */
+  var LEAK_SKIP = /교통|버스|지하철|철도|티머니|캐시비|주차|통행료|하이패스|주유|병원|의원|약국|학원|마트|이체|송금/;
+  function leakOff(k) { return (S.leakOff || []).indexOf(k) >= 0; }
+  function leakText(t) { return [t.memo, t.shop, t.c0 || t.cat].filter(Boolean).join(' '); }
+  function leakKind(t) {
+    var s = leakText(t), i;
+    if (LEAK_FEE.test(s)) return 'fee';
+    if (LEAK_SUB.test(s)) return 'sub';
+    if (t.fix) return '';
+    for (i = 0; i < LEAK_KIND.length; i++) if (LEAK_KIND[i][2].test(s) && !(LEAK_KIND[i][3] && LEAK_KIND[i][3].test(s))) return 'k:' + LEAK_KIND[i][0];
+    return t.memo && !LEAK_SKIP.test(s) ? 'shop:' + t.memo : '';
+  }
+  /* 달마다 한 번 나가던 돈이 올랐는지. 앞의 두 번이 같은 금액이거나 구독일 때만 본다(전기 · 통신비처럼 늘 달라지는 것은 뺀다). */
+  function leakRises(all, end) {
+    var by = {}, out = [];
+    all.forEach(function (t) { if (t.memo && t.ts >= end - 110 * DAY) (by[t.memo] = by[t.memo] || []).push(t); });
+    Object.keys(by).forEach(function (nm) {
+      var l = by[nm].sort(function (a, b) { return a.ts - b.ts; }), n = l.length;
+      if (n < 2 || n > 4 || l[n - 1].ts < end - 35 * DAY) return;
+      for (var i = 1; i < n; i++) { var gap = (l[i].ts - l[i - 1].ts) / DAY; if (gap < 24 || gap > 38) return; }
+      var a = l[n - 2].amount, b = l[n - 1].amount, same = n >= 3 && l[n - 3].amount === a;
+      if (!(same || LEAK_SUB.test(leakText(l[n - 1]))) || b - a < 500 || b < a * 1.03 || b > a * 1.6) return;
+      out.push({ k: 'rise:' + nm + ':' + b, name: nm, was: a, now: b, items: l });
+    });
+    return out;
+  }
+  function leaks() {
+    var end = day0(Date.now()) + DAY, from = end - LEAK_DAYS * DAY, by = {}, before = {}, seen = 0, oldest = end;
+    var all = live().filter(function (t) { return t.type !== 'in' && !t.x && t.amount > 0 && t.ts < end && (who === '전체' || t.who === who); });
+    all.forEach(function (t) {
+      if (t.ts < oldest) oldest = t.ts;
+      if (t.ts >= from) seen++;
+      if (t.ts < from - LEAK_DAYS * DAY) return;
+      var k = leakKind(t); if (!k) return;
+      if (t.ts < from) before[k] = (before[k] || 0) + t.amount;
+      else { var o = by[k] = by[k] || { k: k, n: 0, sum: 0, items: [] }; o.n++; o.sum += t.amount; o.items.push(t); }
+    });
+    var kinds = [], shops = [], rows = leakRises(all, end), old = oldest <= from - (LEAK_DAYS - 3) * DAY;
+    Object.keys(by).forEach(function (k) {
+      var o = by[k]; o.was = old ? before[k] || 0 : null;
+      if (k === 'fee' ? o.sum >= 500 : k === 'sub') rows.push(o);
+      else if (k.indexOf('k:') === 0) { if (o.n >= 4 && o.sum >= 20000) kinds.push(o); }
+      else if (k.indexOf('shop:') === 0 && o.n >= 5 && o.sum >= 30000 && o.sum / o.n <= 20000) shops.push(o);
+    });
+    var bySum = function (a, b) { return b.sum - a.sum; };
+    rows = rows.concat(kinds.sort(bySum), shops.sort(bySum).slice(0, 2));
+    return { seen: seen, rows: rows.filter(function (o) { return !leakOff(o.k); }), hid: rows.filter(function (o) { return leakOff(o.k); }).length };
+  }
+  function leakSay(o) {
+    var yr = '한 해로 치면 약 ' + man(o.sum / LEAK_DAYS * 365) + '원', avg = o.sum / o.n;
+    if (o.now) return ['🔺', '<b>' + esc(o.name) + '</b>' + iga(o.name) + ' ' + won(o.was) + '원에서 <b class="neg">' + won(o.now) + '원</b>으로 올랐습니다.<small>한 해에 ' + won((o.now - o.was) * 12) + '원 더 나갑니다.</small>'];
+    if (o.k === 'fee') return ['🧾', '수수료 · 연체 · 과태료로 <b>' + won(o.sum) + '원</b>이 나갔습니다.<small>' + o.n + '건. 무엇 때문에 나갔는지 확인해 보세요.</small>'];
+    if (o.k === 'sub') return ['🔁', '구독으로 보이는 돈이 <b>' + o.n + '건, ' + won(o.sum) + '원</b>입니다.<small>' + yr + '. 요즘 쓰지 않는 것이 있는지 보세요.</small>'];
+    var nm = o.k.slice(o.k.indexOf(':') + 1), ic = '🏷️';
+    LEAK_KIND.forEach(function (x) { if (o.k === 'k:' + x[0]) ic = x[1]; });
+    var d = o.was == null || !o.was ? 0 : o.sum - o.was;
+    return [ic, '<b>' + esc(nm) + '</b>에 ' + o.n + '번, <b>' + won(o.sum) + '원</b>을 썼습니다.<small>한 번에 평균 ' + won(avg) + '원' + (Math.abs(d) >= 5000 ? ', 그 전 30일보다 ' + won(Math.abs(d)) + '원 ' + (d > 0 ? '많습니다' : '적습니다') : '') + '. ' + (o.n >= 5 ? '일주일에 한 번만 줄이면 한 해에 약 ' + man(avg * 52) + '원이 남습니다.' : yr + '입니다.') + '</small>'];
+  }
+  function leakCard() {
+    if (!isNow(cur)) return '';
+    var L = leaks(); if (L.seen < 10) return '';
+    var h = '<div class="card" id="leaks"><h3>새는 돈 찾기<small>오늘까지 30일</small></h3>';
+    if (!L.rows.length) h += '<p class="help">' + (L.hid ? '새로 살펴볼 돈이 없습니다.' : '눈에 띄게 새는 돈이 없습니다.') + '</p>';
+    L.rows.forEach(function (o) { var y = leakSay(o); h += '<div class="ins"><span class="ico sm">' + y[0] + '</span><p>' + y[1] + '<span class="tbtn"><button class="btn" data-do="leak:' + esc(o.k) + '">내역 보기</button><button class="x" data-do="leakoff:' + esc(o.k) + '" aria-label="괜찮은 돈">✕</button></span></p></div>'; });
+    if (L.rows.length) h += '<p class="help">이름과 분류를 보고 고른 것이라 틀릴 수 있습니다. 필요한 돈이면 ✕ 를 누르세요. 다시 묻지 않습니다.</p>';
+    if (L.hid) h += '<div class="rowbtn mid"><button class="btn ghost" data-do="leakback">✕ 한 것 ' + L.hid + '가지 다시 보기</button></div>';
+    return h + '</div>';
+  }
+  DO.leak = function (k) {
+    var o = leaks().rows.filter(function (x) { return x.k === k; })[0]; if (!o) return;
+    var l = o.items.slice().sort(function (a, b) { return b.ts - a.ts; }), h = '<h2>새는 돈 찾기<button data-act="close" aria-label="닫기">×</button></h2><div class="ins leaksay"><p>' + leakSay(o)[1] + '</p></div>';
+    l.slice(0, 100).forEach(function (t) { h += '<button class="li" data-id="' + esc(t.id) + '"><span class="ico sm">' + catPicture(t.cat, 'out') + '</span><span class="lt">' + esc(t.memo || t.cat) + '<small>' + mdText(t.ts) + ' · ' + esc(t.cat) + ' · ' + esc(t.who) + '</small></span><b>' + won(t.amount) + '원</b></button>'; });
+    openSheet(h + (l.length > 100 ? '<p class="help">최근 100건만 보입니다.</p>' : '') + '<div class="rowbtn"><button class="btn wide" data-act="close">닫기</button></div>');
+  };
+  DO.leakoff = function (k) {
+    S.leakOff = (S.leakOff || []).concat([k]).slice(-60); save(); render();
+    toast('다시 묻지 않습니다', '되돌리기', function () { S.leakOff = (S.leakOff || []).filter(function (x) { return x !== k; }); save(); render(); });
+  };
+  DO.leakback = function () { S.leakOff = []; save(); render(); };
+
   /* ---------- 정리할 것: 분류가 흐트러진 곳을 찾아 고칠 길을 준다 ----------
      가계부가 쓸모 있으려면 같은 가게는 같은 분류에, 「기타」는 적게 있어야 한다. 사용자가 스스로 찾기는 어려우므로 대신 찾아 준다.
      줄마다 고치는 단추 하나와 「그대로 두기(✕)」가 있다. ✕ 를 누른 것은 이 휴대폰에서 다시 묻지 않는다. */
@@ -1267,14 +1359,14 @@
     h += '<div class="card hero"><div class="lbl">' + esc(periodLabel(cur)) + ' 지출</div><div class="big">' + won(total) + '<small>원</small></div><div class="row3"><div><span>하루 평균</span><b>' + won(total / days) + '원</b></div><div><span>들어온 돈</span><b class="in">' + won(s.inn) + '원</b></div><div><span>남은 돈</span><b class="' + (s.inn - total < 0 ? 'neg' : '') + '">' + won(s.inn - total) + '원</b></div></div>' +
       (big && big.amount > 0 ? '<div class="cmp">가장 크게 쓴 것: <b>' + esc(big.memo || big.cat) + ' ' + won(big.amount) + '원</b></div>' : '') +
       (s.inn > 0 ? '<div class="pill ' + (s.inn - total >= 0 ? 'good' : 'neg') + '">' + (s.inn - total >= 0 ? (isNow(cur) ? '지금까지 ' : '') + '들어온 돈의 ' + Math.round((s.inn - total) / s.inn * 100) + '%를 남겼습니다' : (isNow(cur) ? '지금까지 ' : '') + '들어온 돈보다 ' + won(total - s.inn) + '원 더 썼습니다') + '</div>' : '') + '</div>';
-    if (total <= 0) return h + '<div class="empty">이 달에는 지출이 없습니다.</div>' + trend();
+    if (total <= 0) return h + '<div class="empty">이 달에는 지출이 없습니다.</div>' + leakCard() + trend();
     var byCat = {}, byWho = {}, byM = {}, byShop = {}, byDay = {};
     list.forEach(function (t) {
       byCat[t.cat] = (byCat[t.cat] || 0) + t.amount; byWho[t.who] = (byWho[t.who] || 0) + t.amount; byM[t.method] = (byM[t.method] || 0) + t.amount;
       if (t.memo) byShop[t.memo] = (byShop[t.memo] || 0) + t.amount;
       var k = day0(t.ts); byDay[k] = (byDay[k] || 0) + t.amount;
     });
-    h += insights(list, total, r, days);
+    h += insights(list, total, r, days) + leakCard();
     var prevCat = {};
     inPeriod(shift(cur, -1)).forEach(function (t) { if (t.type !== 'in') prevCat[t.cat] = (prevCat[t.cat] || 0) + t.amount; });
     var keys = Object.keys(byCat).filter(function (k) { return byCat[k] > 0; }).sort(function (a, b) { return byCat[b] - byCat[a]; });
@@ -1443,6 +1535,7 @@
       hp('고정 지출 · 수입', '설정 → 매달 오가는 돈. 그날이 되면 저절로 들어갑니다. 같은 것이 그 무렵(앞뒤 나흘) 알림 · 캡처로 들어오면 두 번 적지 않습니다. 달마다 비슷한 날 비슷한 금액이 나간 것은 「매달 나가는 것 같은 지출」로 알려 줍니다.') +
       hp('달력', '날마다 쓴 돈과 주마다 쓴 돈을 봅니다. 날짜를 누르면 그날 내역이 나오고, ＋ 는 그 날짜로 적습니다.') +
       hp('분석', '「한 달」과 「한 해」를 바꿔 봅니다. 요일마다, 크게 쓴 것, 지난달과 견주기가 있습니다. 월말 예상은 한 건 10만 원이 넘는 큰돈을 날마다 쓰는 돈과 따로 셈합니다.') +
+      hp('새는 돈 찾기', '이번 달 분석에 나옵니다. 오늘까지 30일을 봅니다. 수수료, 구독, 자주 쓰는 작은 돈, 오른 구독료를 보여 주고, [내역 보기]로 하나씩 볼 수 있습니다. 위에서 사람을 고르면 그 사람 것만 봅니다. ✕ 를 누른 줄은 이 기기에서 다시 묻지 않습니다.') +
       hp('정리할 것', '이번 달 분석에 나옵니다. 「기타」가 많거나, 같은 가게가 여러 분류에 있거나, 한두 번만 쓴 분류가 여럿이면 알려 줍니다. ✕ 를 누른 줄은 다시 묻지 않습니다.') +
       hp('분류 합치기', '설정 → 분류 고치기에서 분류 이름을 이미 있는 분류 이름으로 바꾸면 합쳐집니다. 합치거나 이름을 바꾼 것은 기억해서 다음에 넣을 때도 따릅니다(「합쳐 둔 분류」의 ✕ 로 그만둠).') +
       hp('찾기', '위쪽 돋보기. 가게 · 분류 · 금액 · 날짜(12/5)로 찾습니다.') +
@@ -2109,8 +2202,9 @@
 
   /* ---------- 처음 안내 · 새로 바뀐 것 · 문제 보내기 ---------- */
   /* 넷째 칸은 그 소식이 실린 번호(없으면 1). 새 판으로 바꾼 사람에게는 아직 못 본 번호의 소식만 보여 준다. */
-  var NEWS_N = 10;
+  var NEWS_N = 11;
   var NEWS = [
+    ['💧', '새는 돈을 찾아 줍니다', '분석 화면에 「새는 돈 찾기」가 생겼습니다. 지난 30일의 수수료, 구독, 카페 · 배달 · 편의점 · 택시처럼 자주 쓰는 돈과 오른 구독료를 모아 보여 줍니다. 필요한 돈이면 ✕ 를 누르세요.', 11],
     ['🔁', '카드대금과 이체는 합계에서 뺍니다', '캡처에 카드대금이나 이체로 적힌 것은 목록에는 남기고 쓴 돈 합계에는 넣지 않습니다. 전에 넣은 것도 뺐습니다. 실제로 쓴 돈이면 그 내역을 눌러 「합계에 넣기」를 고르세요.', 10],
     ['🩹', '겹친 내역 정리를 바로잡았습니다', '하루에 같은 곳에서 같은 금액을 두 번 쓴 것까지 겹친 것으로 보고 지울 수 있었습니다. 그렇게 지운 것은 되살렸고, 있으면 첫 화면에서 맞는지 여쭤봅니다.', 9],
     ['🗂️', '분류를 셋으로 줄였습니다', '생활비 · 고정비 · 용돈으로만 나눕니다. 용돈은 두 사람 것을 이름과 그림으로 따로 둡니다. 경조사비와 선물은 용돈으로 옮겼습니다. 어디로 옮겼는지는 설정 → 분류 묶음에서 보고 바꿀 수 있습니다.', 8],
