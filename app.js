@@ -305,6 +305,7 @@
       cat: p.cat, memo: p.merchant || (p.issuer ? p.issuer + ' ' : '') + (p.type === 'in' ? '입금' : p.cancel ? '취소' : '결제'),
       method: p.method, card: p.issuer || '', who: S.me, auto: true, src: n.pkg || '', raw: ((n.title || '') + '\n' + (n.text || '')).trim()
     };
+    if (p.bill) t.x = 1;   /* 카드값: 카드로 쓸 때 이미 적었다. 캡처의 「카드대금」과 같이 합계에서 뺀 채로 묻는다 */
     if (p.merchant && S.rules[p.merchant]) t.cat = S.rules[p.merchant];
     setCat(t, t.cat);
     t._sure = p.sure;
@@ -571,7 +572,7 @@
       if (!f.hasTime) t.nt = 1;
       if (f.via && (f.method === '카드' || f.method === '계좌')) t.card = f.via.replace(/[-…. ]+$/, '').slice(0, 14);
       if (f.shop && f.shop !== memo) t.shop = f.shop;
-      if (f.transfer || f.excl || window.Shots.isTransfer(f.cat)) t.x = 1;
+      if (f.transfer || f.excl || window.Shots.isMoved(f)) t.x = 1;
       if (read0 && memo !== read0) t.n0 = read0;
       /* sumFix: 금액을 하루 합계에 맞춰 채우거나 고친 것(twice: 줄이 그어진 금액을 두 번 읽은 값이 달랐고 합계로 가리지 못한 것),
          noAmt: 금액을 못 읽은 것. 모두 사용자가 봐야 한다. */
@@ -1119,11 +1120,16 @@
     rows = rows.concat(kinds.sort(bySum), shops.sort(bySum).slice(0, 2));
     return { seen: seen, rows: rows.filter(function (o) { return !leakOff(o.k); }), hid: rows.filter(function (o) { return leakOff(o.k); }).length };
   }
+  /* 구독은 달마다 한 번 나가므로 열두 달로 셈한다. 한 해 치를 한 번에 낸 것은 불리지 않는다. */
+  function leakSubYear(o) {
+    var y = 0; o.items.forEach(function (t) { y += t.amount * (/연간|(^|[^0-9])(1|일)\s*년/.test(leakText(t)) ? 1 : 12); });
+    return '한 해로 치면 약 ' + man(y) + '원';
+  }
   function leakSay(o) {
     var yr = '한 해로 치면 약 ' + man(o.sum / LEAK_DAYS * 365) + '원', avg = o.sum / o.n;
     if (o.now) return ['🔺', '<b>' + esc(o.name) + '</b>' + iga(o.name) + ' ' + won(o.was) + '원에서 <b class="neg">' + won(o.now) + '원</b>으로 올랐습니다.<small>한 해에 ' + won((o.now - o.was) * 12) + '원 더 나갑니다.</small>'];
     if (o.k === 'fee') return ['🧾', '수수료 · 연체 · 과태료로 <b>' + won(o.sum) + '원</b>이 나갔습니다.<small>' + o.n + '건. 무엇 때문에 나갔는지 확인해 보세요.</small>'];
-    if (o.k === 'sub') return ['🔁', '구독으로 보이는 돈이 <b>' + o.n + '건, ' + won(o.sum) + '원</b>입니다.<small>' + yr + '. 요즘 쓰지 않는 것이 있는지 보세요.</small>'];
+    if (o.k === 'sub') return ['🔁', '구독으로 보이는 돈이 <b>' + o.n + '건, ' + won(o.sum) + '원</b>입니다.<small>' + leakSubYear(o) + '. 요즘 쓰지 않는 것이 있는지 보세요.</small>'];
     var nm = o.k.slice(o.k.indexOf(':') + 1), ic = '🏷️';
     LEAK_KIND.forEach(function (x) { if (o.k === 'k:' + x[0]) ic = x[1]; });
     var d = o.was == null || !o.was ? 0 : o.sum - o.was;
@@ -1547,6 +1553,13 @@
   }
 
   /* ---------- 적는 창 ---------- */
+  /* 창이 열린 뒤 첫 칸으로 옮긴다. 그 사이 사용자가 다른 칸을 눌렀으면 그대로 둔다(빼앗으면 적던 글이 다른 칸으로 샌다). */
+  function focusSoon(id) {
+    setTimeout(function () {
+      var e = $(id), a = document.activeElement;
+      if (e && !(a && a !== e && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))) e.focus();
+    }, 60);
+  }
   function openSheet(html) { $('sheet').innerHTML = html; $('sheet').hidden = false; $('scrim').hidden = false; $('sheet').scrollTop = 0; fit($('sheet')); }
   /* 칸보다 긴 숫자는 글자를 줄여 한 줄에 다 보이게 한다. 말줄임으로 가려지거나 두 줄로 꺾이거나 옆 칸을 넘지 않게. */
   var FIT = '.row3 b, .csum b, .hero .big, .cd .o, .cd .i, .cd .f, .vs:not(.head) > span + span, .tcol .tv, .ybars .tv, .mgrid small';
@@ -1641,7 +1654,7 @@
     else h += (pendingIdx == null ? '<div class="rowbtn"><button class="btn ghost" style="flex:1" data-act="copytx">똑같이 하나 더</button>' + (form.amount > 1 ? '<button class="btn ghost" style="flex:1" data-act="splittx">둘로 나누기</button>' : '') + '</div>' : '') +
       '<div class="rowbtn"><button class="btn danger wide" data-act="deltx">' + (pendingIdx != null ? '결제가 아님 (버리기)' : '이 내역 지우기') + '</button></div>';
     openSheet(h); alForm();
-    if (isNew) setTimeout(function () { var a = $('fAmt'); if (a) a.focus(); }, 60);
+    if (isNew) focusSoon('fAmt');
   }
   function showPending() {
     var h = '<h2>확인할 알림<button data-act="close" aria-label="닫기">×</button></h2><p class="help">결제 알림인지 확실하지 않은 것들입니다. 눌러서 넣거나 버리세요.</p>';
@@ -1772,7 +1785,7 @@
       '<label class="f">떼어 낸 것의 이름</label><input class="t" id="spMemo" maxlength="40" value="' + esc(t.memo) + '">' +
       '<label class="f">떼어 낸 것의 분류</label><div class="chips">' + catsFor(t.type, t.cat).map(function (c) { return '<button class="chip' + (c[0] === t.cat ? ' on' : '') + '" data-do="splitcat:' + esc(c[0]) + '">' + catPicture(c[0], t.type, c[1]) + ' ' + esc(c[0]) + '</button>'; }).join('') + '</div>' +
       '<div class="rowbtn"><button class="btn wide" data-do="splitsave">나누기</button></div>');
-    setTimeout(function () { var a = $('spAmt'); if (a) a.focus(); }, 60);
+    focusSoon('spAmt');
   };
   DO.splitcat = function (v, el) { catForm.cat = v; Array.prototype.forEach.call(el.parentNode.children, function (c) { c.classList.toggle('on', c === el); }); };
   DO.splitsave = function () {
@@ -2202,8 +2215,9 @@
 
   /* ---------- 처음 안내 · 새로 바뀐 것 · 문제 보내기 ---------- */
   /* 넷째 칸은 그 소식이 실린 번호(없으면 1). 새 판으로 바꾼 사람에게는 아직 못 본 번호의 소식만 보여 준다. */
-  var NEWS_N = 11;
+  var NEWS_N = 12;
   var NEWS = [
+    ['🔎', '캡처에서 빠지던 내역을 읽습니다', '이름이나 메모가 「밥」처럼 한 글자인 것, 연회비 · 포인트가 든 것도 넣습니다. 요일을 잘못 읽어 먼 달로 가던 날짜도 바로잡습니다. 전에 빠진 것이 있으면 그 캡처를 다시 올려 주세요. 이미 있는 내역은 빼고 넣습니다.', 12],
     ['💧', '새는 돈을 찾아 줍니다', '분석 화면에 「새는 돈 찾기」가 생겼습니다. 지난 30일의 수수료, 구독, 카페 · 배달 · 편의점 · 택시처럼 자주 쓰는 돈과 오른 구독료를 모아 보여 줍니다. 필요한 돈이면 ✕ 를 누르세요.', 11],
     ['🔁', '카드대금과 이체는 합계에서 뺍니다', '캡처에 카드대금이나 이체로 적힌 것은 목록에는 남기고 쓴 돈 합계에는 넣지 않습니다. 전에 넣은 것도 뺐습니다. 실제로 쓴 돈이면 그 내역을 눌러 「합계에 넣기」를 고르세요.', 10],
     ['🩹', '겹친 내역 정리를 바로잡았습니다', '하루에 같은 곳에서 같은 금액을 두 번 쓴 것까지 겹친 것으로 보고 지울 수 있었습니다. 그렇게 지운 것은 되살렸고, 있으면 첫 화면에서 맞는지 여쭤봅니다.', 9],
@@ -2549,7 +2563,7 @@
   document.addEventListener('contextmenu', function (e) { if (e.target.closest('.tx')) e.preventDefault(); });
   $('scrim').onclick = dismiss;
   $('dot').onclick = function () { doSync(true); };
-  $('searchBtn').onclick = function () { sel = null; searching = !searching; q = ''; render(); if (searching) setTimeout(function () { var e = $('q'); if (e) e.focus(); }, 50); };
+  $('searchBtn').onclick = function () { sel = null; searching = !searching; q = ''; render(); if (searching) focusSoon('q'); };
   document.querySelector('.tabs').onclick = function (e) {
     var b = e.target.closest('button'); if (!b) return;
     if (b.dataset.tab === tab && !detail && !searching) { try { $('view').scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) { $('view').scrollTop = 0; } return; }

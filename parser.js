@@ -154,6 +154,7 @@
       method: method,
       issuer: issuer,
       cat: isIn && !cancel ? guessIncome(s) : (guessCategory(merchant) !== '기타' ? guessCategory(merchant) : (/ATM|현금인출|CD출금/i.test(s) ? '현금 인출' : ((!merchant || who) && method === '계좌' && !bill ? '이체·송금' : '기타'))),
+      bill: bill,
       sure: sure && !foreign && !bill
     };
   }
