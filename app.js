@@ -505,7 +505,7 @@
       list.forEach(function (x, i) {
         if (res[i]) return;
         var o = find(x.t, x.loose);
-        if (o) { res[i] = true; used.push(o); }
+        if (o) { res[i] = o; used.push(o); }   /* 줄마다 짝지어진 이미 있는 내역(없으면 false) */
       });
     };
     var pick = function (t, d, fit) { return (map[keyOf(t.type, t.amount, d)] || []).filter(function (o) { return used.indexOf(o) < 0 && fit(o); })[0]; };
@@ -536,8 +536,8 @@
   /* 겹친 것 표시를 다시 매긴다. 표시가 바뀐 것만 고름을 바꾼다(사용자가 손으로 고른 것은 그대로). */
   function remarkDups(items) {
     markDups(items.map(function (x) { return { t: x.t, loose: x.guess || (x.noDate && !x.dateSet) }; })).forEach(function (d, i) {
-      var x = items[i]; if (x.dup === d) return;
-      x.dup = d; x.on = !d && !x.tr && !x.noAmt;
+      var x = items[i]; x.old = d ? d.id : ''; if (x.dup === !!d) return;
+      x.dup = !!d; x.on = !d && !x.tr && !x.noAmt;
     });
   }
   /* 두 글이 「틀리게 읽힌 것을 바로잡은」 사이인지: 한두 글자만 다르고 길이의 3분의 1을 넘지 않는다(겟돈 → 곗돈, 한솔도시락 → 한솥도시락).
@@ -559,7 +559,7 @@
     var names = allCats().map(function (c) { return c[0]; });
     var items = found.map(function (f) {
       /* read0: 읽힌 그대로의 이름. 전에 사용자가 고쳐 준 적이 있는 글이면 그 이름으로 바꿔 둔다. */
-      var read0 = f.memo || '', memo = (S.fixes && Object.prototype.hasOwnProperty.call(S.fixes, read0) && S.fixes[read0]) || read0;
+      var read0 = f.noName ? '' : f.memo || '', memo = f.noName ? f.memo : (S.fixes && Object.prototype.hasOwnProperty.call(S.fixes, read0) && S.fixes[read0]) || read0;
       var cat = f.cat, kind = f.type === 'in' ? 'in' : 'out', catFrom = '';
       var mine = !!(f.who && S.people.indexOf(f.who) >= 0), w = mine ? f.who : who, c0 = '';
       if (cat) { var mc = mapCat(kind, cat, w, memo); if (mc !== cat) { catFrom = three() ? '' : cat; c0 = cat; cat = mc; } }
@@ -576,17 +576,25 @@
       if (read0 && memo !== read0) t.n0 = read0;
       /* sumFix: 금액을 하루 합계에 맞춰 채우거나 고친 것(twice: 줄이 그어진 금액을 두 번 읽은 값이 달랐고 합계로 가리지 못한 것),
          noAmt: 금액을 못 읽은 것. 모두 사용자가 봐야 한다. */
-      return { t: t, dup: false, on: !f.transfer && !f.noAmt, noDate: !f.hasDate, chk: f.chk || '', guess: !!f.guess, tr: !!f.transfer, mine: mine, sumFix: f.chk === 'fix', twice: f.fix === 'strike', noAmt: !!f.noAmt, read0: read0, autoName: memo !== read0, catFrom: catFrom };
+      return { t: t, dup: false, on: !f.transfer && !f.noAmt, noDate: !f.hasDate, chk: f.chk || '', guess: !!f.guess, tr: !!f.transfer, mine: mine, sumFix: f.chk === 'fix', twice: f.fix === 'strike', noAmt: !!f.noAmt, read0: read0, noName: !!f.noName, autoName: !f.noName && memo !== read0, catFrom: catFrom };
     });
     remarkDups(items);
     return items;
+  }
+  /* 읽을 때 알아야 할 분류 이름: 앱의 분류와, 전에 캡처에 적혀 있던 분류(셋으로 옮기기 전 이름) */
+  function knownCats() {
+    var m = Object.create(null);
+    allCats().forEach(function (c) { m[c[0]] = 1; });
+    S.tx.forEach(function (t) { if (t.c0) m[t.c0] = 1; });
+    Object.keys(S.catMap).forEach(function (k) { if (S.catMap[k]) m[k.slice(k.indexOf(':') + 1)] = 1; });
+    return Object.keys(m);
   }
   function takeShots(json) {
     var data;
     try { data = typeof json === 'string' ? JSON.parse(json) : json; } catch (e) { data = null; }
     hideBusy();
     if (!data || !data.length) { toast('그림을 읽지 못했습니다. 다시 해 주세요.'); return; }
-    var r = window.Shots.read(data, Date.now(), { cats: allCats().map(function (c) { return c[0]; }) });
+    var r = window.Shots.read(data, Date.now(), { cats: knownCats() });
     shots = {
       kind: 'shot', data: data, bad: data.filter(function (x) { return x.err; }).length,
       blank: data.filter(function (x) { return !x.err && !(x.lines || []).length; }).length,
@@ -632,7 +640,7 @@
     return map;
   }
   /* 캡처 목록에서 봐야 하는 내역: 금액을 못 읽었거나, 합계에 맞춰 넣었거나, 그날 합계가 다르거나, 날짜를 못 읽은 것 */
-  function shotNeeds(it, st) { var s = st[day0(it.t.ts)]; return !!(it.noAmt || it.sumFix || (s && !s.ok) || (it.noDate && !it.dateSet)); }
+  function shotNeeds(it, st) { var s = st[day0(it.t.ts)]; return !!(it.noAmt || it.sumFix || (it.noName && !it.dup) || (s && !s.ok) || (it.noDate && !it.dateSet)); }
   function shotRows() {
     var lim = shots.limit || SHOT_MAX, only = shots.view === 'check', st = shotDays(), heads = shots.kind === 'shot' && (shots.days || []).length > 0;
     var h = '', shown = 0, more = 0, lastDay = -1;
@@ -648,7 +656,7 @@
           (!s ? '<small>합계와 견주지 못함</small>' : !s.ok ? '<small class="neg">⚠ 합계와 ' + won(Math.abs(s.want - s.got)) + '원 차이</small>' : s.fixed ? '<small class="in">합계에 맞춰 넣음 · 확인</small>' : '<small class="good">✓ 합계 맞음</small>') + '</div>';
       }
       /* 표시(이미 있음 · 금액 확인 …)는 이름이 길어도 잘리지 않게 한다: 이름 쪽이 먼저 줄어든다 */
-      var tags = (it.dup ? '<span class="tag dup">이미 있음</span>' : '') + (it.tr ? '<span class="tag fix">이체</span>' : t.x ? '<span class="tag off">합계 제외</span>' : '') + (it.noAmt ? '<span class="tag dup">금액 못 읽음</span>' : it.sumFix ? '<span class="tag fix">금액 확인</span>' : s && !s.ok ? '<span class="tag dup">합계 확인</span>' : '');
+      var tags = (it.dup ? '<span class="tag dup">이미 있음</span>' : '') + (it.tr ? '<span class="tag fix">이체</span>' : t.x ? '<span class="tag off">합계 제외</span>' : '') + (it.noAmt ? '<span class="tag dup">금액 못 읽음</span>' : it.sumFix ? '<span class="tag fix">금액 확인</span>' : it.noName && !it.dup ? '<span class="tag fix">이름 확인</span>' : s && !s.ok ? '<span class="tag dup">합계 확인</span>' : '');
       h += '<div class="tx shot' + (it.on ? ' on' : '') + '"><button class="pick" data-shot="' + i + '"><div class="chk">' + (it.on ? '✓' : '') + '</div><div class="mid">' +
         (tags ? '<div class="name tg"><span class="nm">' + esc(t.memo) + '</span>' + tags + '</div>' : '<div class="name">' + esc(t.memo) + '</div>') + '<div class="meta">' +
         (d.getMonth() + 1) + '월 ' + d.getDate() + '일(' + DAYS[d.getDay()] + ')' + (t.nt ? '' : ' ' + hm(t.ts)) + (it.noDate && !it.dateSet ? ' <b class="neg">날짜 못 읽음</b>' : it.guess ? ' (날짜 짐작)' : '') + ' · ' + catPicture(t.cat, t.type || 'out', icon(t.cat) === '💸' ? NEWICON[t.cat] : '') + ' ' + esc(t.cat) + ' · ' + esc(t.method) +
@@ -682,6 +690,27 @@
     l.innerHTML = shotRows(); $('shotAdd').textContent = '고른 ' + shotCount() + '건 넣기'; $('shotSum').innerHTML = shotSumText();
     var a = $('shotAll'); if (a) a.textContent = shotCount() === shotCan() ? '모두 빼기' : '모두 고르기';
   }
+  /* 이미 있는 내역인데, 그때는 가게 이름으로 넣었고 이번 캡처에는 메모가 있는 것(뱅크샐러드에서 메모를 나중에 적었거나, 예전 판이 짧은 메모를 놓친 것).
+     앱에서 이름을 고친 것(n0)은 건드리지 않는다. 저절로 바꾸지 않고 단추를 눌렀을 때만 바꾼다. */
+  function lateMemos() {
+    var by = {}, out = [];
+    if (!shots) return out;
+    S.tx.forEach(function (o) { by[o.id] = o; });
+    shots.items.forEach(function (x) {
+      var o = x.old && by[x.old], t = x.t;
+      if (o && !o.d && o.shot && !o.n0 && !o.fix && !x.noAmt && t.shop && t.memo && t.memo !== t.shop && o.memo === t.shop && o.who === t.who && o.amount === t.amount && day0(o.ts) === day0(t.ts)) out.push({ o: o, memo: t.memo });
+    });
+    return out;
+  }
+  DO.shotmemo = function () {
+    var l = lateMemos(), was = l.map(function (x) { return { id: x.o.id, memo: x.o.memo, shop: x.o.shop }; }); if (!l.length) return;
+    l.forEach(function (x) { x.o.shop = x.o.memo; x.o.memo = x.memo; touch(x.o); });
+    save(); showShots(); syncSoon();
+    toast(l.length + '건의 이름을 메모로 바꿨습니다', '되돌리기', function () {
+      S.tx.forEach(function (t) { was.forEach(function (w) { if (w.id === t.id) { t.memo = w.memo; t.shop = w.shop; touch(t); } }); });
+      save(); render(); syncSoon(); if (shots && $('shotList')) showShots();
+    });
+  };
   function showShots() {
     var n = shots.items.length, file = shots.kind === 'file', keep = $('sheet').hidden ? 0 : $('sheet').scrollTop;
     var h = '<h2>' + (file ? '파일에서 찾은 내역' : '캡처에서 찾은 내역') + '<button data-act="close" aria-label="닫기">×</button></h2>';
@@ -705,7 +734,11 @@
       var nTwice = shots.items.filter(function (x) { return x.sumFix && x.twice; }).length;
       if (nFix - nTwice) h += '<p class="help"><b>금액 확인</b> 표시가 붙은 ' + (nFix - nTwice) + '건은 금액이 또렷이 읽히지 않아 그날 합계에 맞춰 넣은 것입니다. 화면의 금액과 같은지 봐 주세요. 다르면 그날 빠진 내역이 더 있는 것입니다.</p>';
       if (nTwice) h += '<p class="help"><b>금액 확인</b> ' + nTwice + '건은 줄이 그어진 「결제 취소」 금액입니다. 두 번 읽은 값이 서로 달랐고 그날 합계로도 가릴 수 없었습니다. 화면의 금액과 같은지 봐 주세요.</p>';
+      var nName = shots.items.filter(function (x) { return x.noName && !x.dup; }).length;
+      if (nName) h += '<p class="help"><b>이름 확인</b> ' + nName + '건은 이름을 읽지 못해 분류를 이름으로 넣었습니다. 오른쪽 ✎ 로 고칠 수 있습니다.</p>';
       if (nNo) h += '<p class="help"><b class="neg">금액 못 읽음</b> ' + nNo + '건은 오른쪽 ✎ 로 금액을 적어야 넣을 수 있습니다.</p>';
+      var late = lateMemos();
+      if (late.length) h += '<div class="chkbox ok" id="shotLate">이미 있는 내역 ' + late.length + '건에 메모가 새로 있습니다(' + esc(late[0].o.memo) + ' → <b>' + esc(late[0].memo) + '</b>' + (late.length > 1 ? ' 등' : '') + ').<div class="rowbtn"><button class="btn" data-do="shotmemo">이름을 메모로 바꾸기</button></div></div>';
       var auto = shots.items.filter(function (x) { return x.autoName; });
       if (auto.length) h += '<p class="help">전에 고쳐 주신 대로 이름 ' + auto.length + '건을 바꿔 두었습니다(' + esc(auto[0].read0) + ' → ' + esc(auto[0].t.memo) + ').</p>';
       var mapped = shots.items.filter(function (x) { return x.catFrom && !x.catEdited; });
@@ -1739,7 +1772,7 @@
       if (form.who !== who0) it.mine = true;
       if (form.cat !== cat0) it.catEdited = true;
       if (day0(form.ts) !== day0(it.t.ts)) { it.noDate = false; it.guess = false; }
-      it.t = form; it.on = true; it.noAmt = false; it.sumFix = false; saving = false;
+      it.t = form; it.on = true; it.noAmt = false; it.sumFix = false; it.noName = false; saving = false;
       /* 틀리게 읽힌 이름을 바로잡은 것이면(겟돈 → 곗돈) 같은 글로 읽힌 나머지도 함께 바꾸고, 넣을 때 기억해 둔다.
          저절로 바꿔 둔 이름을 읽힌 대로 되돌렸으면 기억한 것을 잊는다. */
       if (it.read0 && form.memo !== it.read0) form.n0 = it.read0; else delete form.n0;
@@ -2215,8 +2248,9 @@
 
   /* ---------- 처음 안내 · 새로 바뀐 것 · 문제 보내기 ---------- */
   /* 넷째 칸은 그 소식이 실린 번호(없으면 1). 새 판으로 바꾼 사람에게는 아직 못 본 번호의 소식만 보여 준다. */
-  var NEWS_N = 12;
+  var NEWS_N = 13;
   var NEWS = [
+    ['📝', '나중에 적은 메모도 채웁니다', '뱅크샐러드에서 메모를 나중에 적었으면 그 화면을 다시 올려 주세요. 이미 있는 내역에 메모가 새로 있으면 알려 주고, [이름을 메모로 바꾸기]를 누르면 채웁니다. 화면을 여러 장 나눠 찍어 올려도 겹치거나 빠지지 않게 고쳤습니다.', 13],
     ['🔎', '캡처에서 빠지던 내역을 읽습니다', '이름이나 메모가 「밥」처럼 한 글자인 것, 연회비 · 포인트가 든 것도 넣습니다. 요일을 잘못 읽어 먼 달로 가던 날짜도 바로잡습니다. 전에 빠진 것이 있으면 그 캡처를 다시 올려 주세요. 이미 있는 내역은 빼고 넣습니다.', 12],
     ['💧', '새는 돈을 찾아 줍니다', '분석 화면에 「새는 돈 찾기」가 생겼습니다. 지난 30일의 수수료, 구독, 카페 · 배달 · 편의점 · 택시처럼 자주 쓰는 돈과 오른 구독료를 모아 보여 줍니다. 필요한 돈이면 ✕ 를 누르세요.', 11],
     ['🔁', '카드대금과 이체는 합계에서 뺍니다', '캡처에 카드대금이나 이체로 적힌 것은 목록에는 남기고 쓴 돈 합계에는 넣지 않습니다. 전에 넣은 것도 뺐습니다. 실제로 쓴 돈이면 그 내역을 눌러 「합계에 넣기」를 고르세요.', 10],

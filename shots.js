@@ -72,6 +72,10 @@
     return { v: v, alt: alt, sign: sign ? (sign === '+' ? '+' : '-') : '' };
   }
   /* right: 줄 전체가 화면 오른쪽에 있다(금액 칸). reach: 줄이 오른쪽 끝까지 닿는다(이름과 금액이 한 줄로 읽힘). */
+  /* 금액 속의 흔한 잘못: 쉼표 뒤가 띄어짐(「-58, 900」), 0 을 O 로 읽음(「-18,5OO」). 쉼표로 묶인 숫자에서만 고친다. */
+  function fixDigits(t) {
+    return t.replace(/(\d,)\s+(?=[\dOo]{3}(?![\dOo]))/g, '$1').replace(/\d[\dOo]{0,2}(?:,[\dOo]{3})+(?![A-Za-z])/g, function (s) { return s.replace(/[Oo]/g, '0'); });
+  }
   function amountOf(text, right, reach) {
     if (right) text = text.replace(/^(\s*[+\-−–]\s*)[lI|](?=\s*(?:원|[^\s\d]{0,2})\s*$)/, '$11');   /* 「+1원」의 1 을 l 로 읽은 것 */
     var m = text.match(AMT), n, r;
@@ -262,6 +266,11 @@
   }
   var METHOD = /카드|통장|계좌|페이$|페이\s|머니|뱅크|은행|체크|신용|현금|예금/;
   function splitCat(line, known) {
+    /* 「|」 없이 붙어 읽힌 줄(「의료/건강신한카드」): 아는 분류로 시작하고 나머지가 결제 수단이면 나눈다 */
+    if (!SEP.test(line)) {
+      var stuck = (known || []).concat(BS_CATS).filter(function (c) { return c && c.length >= 2 && line.indexOf(c) === 0; }).sort(function (a, b) { return b.length - a.length; })[0], rest = stuck ? line.slice(stuck.length) : '';
+      if (rest.length >= 3 && /^\S/.test(rest) && METHOD.test(rest.split(' ')[0])) return { cat: stuck, via: rest.trim() };
+    }
     var parts = line.split(SEP).map(function (s) { return s.trim(); }).filter(Boolean), isCat = function (w) { return (known || []).concat(BS_CATS).indexOf(w) >= 0; };
     /* 토스에는 분류가 없고 결제 수단만 있다. 「토스뱅크 카드」를 분류로 만들지 않는다. */
     if (parts.length && !isCat(parts[0]) && METHOD.test(parts.length > 1 ? parts[0] : line.split(' ')[0]) && !(known || []).concat(BS_CATS).some(function (c) { return c && line.indexOf(c + ' ') === 0; })) return { cat: '', via: parts.join(' ') };
@@ -290,9 +299,23 @@
     if (/[가-힣A-Za-z]{2}/.test(x.t.slice(m[0].length).replace(HEAD_WORDS, ' ').replace(/원/g, ''))) return null;
     var days = [+m[2]], mon = m[1] ? +m[1] : 0, date = 0;
     if (m[2].length === 2 && m[3] !== '일') days.push(+m[2].charAt(0));   /* 「2일」을 「22」로 읽음 */
-    if (known) days.forEach(function (d) { date = Math.max(date, weekdayDate(d, m[4], now, mon)); });   /* 둘 다 될 수 있으면 오늘과 가까운 날 */
+    /* 「25 수요일」은 「25일」에서 「일」이 빠졌거나 「2일」을 「25」로 읽은 것이다. 둘 다 될 수 있으면 앞뒤 머리글에 맞는 날을(fitHead),
+       그래도 모르면 오늘과 가까운 날을 쓴다. */
+    var alts = known ? days.map(function (d) { return weekdayDate(d, m[4], now, mon); }).filter(Boolean) : [];
+    if (alts.length) date = Math.max.apply(null, alts);
     if (!date) { var n = new Date(now), k, t; for (k = 0; k < 3 && !date; k++) { t = new Date(n.getFullYear(), n.getMonth() - k, days[0]); if (t.getDate() === days[0] && t.getTime() <= now) date = t.getTime(); } }
-    return date ? { date: date, len: m[0].length } : null;
+    return date ? { date: date, len: m[0].length, alts: alts } : null;
+  }
+  /* 될 수 있는 날이 둘인 머리글: 바로 위 머리글보다 앞서지 않고 바로 아래보다 뒤지지 않는 날을 고른다(위가 최근인 목록). */
+  function fitHead(heads) {
+    heads.forEach(function (h, i) {
+      if (!h.hdalts || h.hdalts.length < 2) return;
+      var up = 0, dn = 0, j;
+      for (j = i - 1; j >= 0 && !up; j--) if (!heads[j].hdalts) up = heads[j].hdate;
+      for (j = i + 1; j < heads.length && !dn; j++) if (!heads[j].hdalts) dn = heads[j].hdate;
+      var fit = h.hdalts.filter(function (d) { return (!up || d < up) && (!dn || d > dn); });
+      if ((up || dn) && fit.length) h.hdate = up && !dn ? Math.max.apply(null, fit) : fit[0];
+    });
   }
   /* 가게 이름 · 분류 · 메모가 줄 맞춰 시작하는 왼쪽 자리. 모르면 0 */
   function textLeft(lines, W) {
@@ -302,9 +325,10 @@
   }
   function parseBanksalad(lines, W, now, opts) {
     var heads = [];
-    lines.forEach(function (x) { if (WDH.test(x.t)) return; var f = fuzzyHead(x, W, now); if (f) { x.head = true; x.hdate = f.date; x.rest = x.t.slice(f.len); heads.push(x); } else if (x.sure && x.hdate) { x.head = true; x.rest = ''; x.sums0 = x.sums; heads.push(x); } });
+    lines.forEach(function (x) { if (WDH.test(x.t)) return; var f = fuzzyHead(x, W, now); if (f) { x.head = true; x.hdate = f.date; if (f.alts.length > 1) x.hdalts = f.alts; x.rest = x.t.slice(f.len); heads.push(x); } else if (x.sure && x.hdate) { x.head = true; x.rest = ''; x.sums0 = x.sums; heads.push(x); } });
     lines.forEach(function (x) { var m = x.t.match(WDH); if (m) { x.head = true; x.hdate = weekdayDate(+m[2], m[3], now, m[1] ? +m[1] : 0); x.rest = x.t.slice(m[0].length); heads.push(x); } });
     heads.sort(function (p, q) { return p.top - q.top; });
+    fitHead(heads);
     straighten(heads, now);
     /* 가게 이름 왼쪽의 동그란 그림이 글자(「W」 등)로 읽힌 것. 글이 시작하는 자리보다 왼쪽에 있다.
        폭으로만 가리면 「밥」 「약값」처럼 짧은 이름과 메모까지 버린다. */
@@ -419,7 +443,8 @@
       if (TIME.test(memo) && cleanName(memo).length < 2) memo = '';
       via = via.replace(/\d{1,2}\s*:\s*\d{2}/g, ' ').replace(/\s+/g, ' ').trim();
       memo = tidy(memo);
-      var name = (memo || shop).slice(0, 30);
+      /* 글자 읽기가 한 글자 이름(「술」)을 아예 못 읽는 일이 있다. 금액과 분류가 있으면 버리지 않고 분류를 이름으로 넣는다. */
+      var name = (memo || shop || tidy(cat)).slice(0, 30);
       /* 화면 맨 위에서 날짜만 잘리고 하루 합계만 남은 줄(「+74,000 -85,000」)은 내역이 아니다. */
       if (!name || (!cat && /^[+\-−–][\d,. ]+\S{0,2}$/.test(name))) return;
       var type = a.amt.sign === '+' ? 'in' : 'out';
@@ -428,7 +453,7 @@
       var date = hd, hasDate = !!date;
       if (!date) { var n = new Date(now); date = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime(); }
       out.push({ ts: date + (time ? (time[0] * 60 + time[1]) * 60000 : 12 * 3600000), amount: a.amt.v, type: type, memo: name, shop: shop, cat: cat.slice(0, 12), via: via, method: method, hasTime: !!time, hasDate: hasDate, raw: [shop, a.t, catLine, memo].join(' ').slice(0, 200),
-        _head: head, _alts: a.amt.alts || (a.amt.alt ? [a.amt.alt] : []), _differ: !!a.amt.differ, _unk: !!a.amt.unknown, _orph: !!a.amt.orphan, _cancel: cancel, _txt: a.t });
+        _head: head, _alts: a.amt.alts || (a.amt.alt ? [a.amt.alt] : []), noName: !memo && !shop, _differ: !!a.amt.differ, _unk: !!a.amt.unknown, _orph: !!a.amt.orphan, _cancel: cancel, _txt: a.t });
     });
     /* 하루 합계와 견주기: 맨 아래 날은 화면이 잘렸을 수 있으므로 맞을 때만 알려 준다.
        합이 안 맞으면 차례로 해 본다.
@@ -510,17 +535,40 @@
     return { items: out, kind: 'banksalad', days: days, heads: heads.filter(function (h) { return h.hdate; }).map(function (h) { return { date: h.hdate, top: h.top, wants: h.sums.length ? wantsOf(h.sums) : null, out: onlyOut(h.sums) }; }) };
   }
 
+  /* 화면마다 되풀이해 찍히는 것을 걷어 낸다: 맨 아래 단추 줄(홈 · 자산 · 가계부 …)과 「AD」가 붙은 광고 칸.
+     그대로 두면 맨 아래 내역의 메모로 붙거나 「금액 못 읽음」이 되고, 여러 장을 이을 때 겹친 자리를 못 찾는다. */
+  var NAV = /^(홈|자산|가계부|건강|금융\s*쇼핑|금융|쇼핑|혜택|전체|마이|내\s*정보|더\s*보기|소비|추천|보험|투자|연금)$/;
+  function stripFrame(lines, W, H) {
+    var words = function (t) { return t.split(' ').filter(function (w) { return NAV.test(w); }).length; };
+    var low = lines.filter(function (x) { return x.top > H - W * 0.2 && !/\d/.test(x.t) && x.t.split(' ').every(function (w) { return w.length <= 5; }); }), navTop = 0;
+    low.forEach(function (x) {
+      var row = low.filter(function (y) { return Math.abs((y.top + y.b) - (x.top + x.b)) / 2 < (x.b - x.top) * 0.8; });
+      var n = row.reduce(function (k, y) { return k + words(y.t); }, 0), wide = Math.max.apply(null, row.map(function (y) { return y.r; })) - Math.min.apply(null, row.map(function (y) { return y.l; }));
+      /* 단추 이름을 몰라도, 금액 없이 짧은 글 넷 이상이 화면 폭에 흩어져 있으면 단추 줄이다(내역의 줄은 왼쪽에 모여 있다) */
+      var any = row.length >= 3 && wide > W * 0.6 && row.reduce(function (k, y) { return k + y.t.split(' ').length; }, 0) >= 4;
+      if (any || (n >= 3 && wide > W * 0.5)) navTop = navTop ? Math.min(navTop, x.top) : x.top;
+    });
+    if (navTop) lines = lines.filter(function (x) { return x.top < navTop - W * 0.01 && x.b < navTop + W * 0.01; });
+    lines.filter(function (x) { return x.l > W * 0.8 && /^[|lI\s]*AD$/.test(x.t); }).forEach(function (ad) {
+      lines = lines.filter(function (x) { var cy = (x.top + x.b) / 2; return x !== ad && !(cy > ad.top - W * 0.03 && cy < ad.top + W * 0.13 && !(x.r > W * 0.9 && /^\s*[+\-−–]\s*\d/.test(x.t))); });
+    });
+    return lines;
+  }
   function readShot(shot, now, opts) {
     now = now || Date.now();
     var lines = (shot.lines || []).filter(function (x) { return x && x.t && String(x.t).trim(); }).map(function (x) {
       return { t: String(x.t).replace(/\s+/g, ' ').trim(), t2: x.t2 ? String(x.t2).replace(/\s+/g, ' ').trim() : '', l: +x.l || 0, top: +x.top || 0, r: +x.r || 0, b: +x.b || 0 };
     }).sort(function (a, b) { return a.top - b.top || a.l - b.l; });
+    lines.forEach(function (x) { x.t = fixDigits(x.t); if (x.t2) x.t2 = fixDigits(x.t2); });
     var W = shot.w || Math.max.apply(null, lines.map(function (x) { return x.r; }).concat([1]));
+    lines = stripFrame(lines, W, shot.h || Math.max.apply(null, lines.map(function (x) { return x.b; }).concat([1])));
     lines.forEach(function (x) { x.h = Math.max(1, x.b - x.top); x.cy = (x.top + x.b) / 2; x.amt = amountOf(x.t, x.r > W * 0.75 && x.l > W * 0.4, x.r > W * 0.75); if (x.t2) strikeAmount(x, W); });
     fixTimes(lines, W);
     /* 이름에 금액이 든 것(「1,000원샵  -5,000원」)은 금액 줄이 아니다: 오른쪽에 진짜 금액이 따로 있다 */
     lines.forEach(function (x) {
-      if (!x.amt || x.r > W * 0.6 || WDH.test(x.t) || headOf(x.t, now) || x.t.replace(AMT, ' ').replace(SUM_WORDS, '').replace(/[^가-힣A-Za-z]/g, '').length < 1) return;
+      if (!x.amt || x.r > W * 0.6 || WDH.test(x.t) || headOf(x.t, now)) return;
+      /* 이름의 앞만 읽혀 「1,000」만 남은 것도 이름이다(부호가 없음) */
+      if (x.amt.sign && x.t.replace(AMT, ' ').replace(SUM_WORDS, '').replace(/[^가-힣A-Za-z]/g, '').length < 1) return;
       if (lines.some(function (y) { return y !== x && y.amt && y.amt.sign && y.l > x.r && y.r > W * 0.75 && Math.abs(y.cy - x.cy) < Math.max(x.h, y.h) * 0.6; })) x.amt = null;
     });
     lines.forEach(function (x) { x.date = findDate(x.t, now); });
@@ -729,6 +777,8 @@
     if (o.hasDate && t.hasDate && midnight(o.ts) !== midnight(t.ts)) return false;
     if (o.type !== t.type && !o.edge && !t.edge) return false;
     if (o.amount !== t.amount && !o.noAmt && !t.noAmt) return false;
+    /* 화면 끝에서 이름이 잘렸거나 못 읽은 것(이름 자리에 분류를 넣어 둠): 금액이 같고 분류가 다르지 않으면 같은 것 */
+    if (o.noName || t.noName) return !o.noAmt && !t.noAmt && (!o.cat || !t.cat || alike(o.cat, t.cat));
     return alike(o.memo, t.memo) || (!!o.shop && !!t.shop && alike(o.shop, t.shop));
   }
   /* 목록 M 의 o 번째부터 끝까지가 B 의 처음과 모두 맞는 자리들(많이 겹치는 것부터). 맨 뒤의 M.length 는 겹치지 않음. */
@@ -751,6 +801,7 @@
   }
   /* 같은 내역을 두 번 읽은 것 가운데 더 온전한 쪽을 남긴다. */
   function better(o, t) {
+    if (o.noName && !t.noName) { o.memo = t.memo; o.shop = t.shop; o.noName = false; }
     if ((o.noAmt && !t.noAmt) || (o.fix && !t.fix && !t.noAmt)) { o.amount = t.amount; delete o.noAmt; delete o.fix; o.chk = t.chk; }
     if (o.edge) {
       if (o.type !== t.type) o.type = t.edge ? 'in' : t.type;   /* 한쪽에만 「결제 취소」가 보였다 */
