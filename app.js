@@ -576,7 +576,7 @@
       if (read0 && memo !== read0) t.n0 = read0;
       /* sumFix: 금액을 하루 합계에 맞춰 채우거나 고친 것(twice: 줄이 그어진 금액을 두 번 읽은 값이 달랐고 합계로 가리지 못한 것),
          noAmt: 금액을 못 읽은 것. 모두 사용자가 봐야 한다. */
-      return { t: t, dup: false, on: !f.transfer && !f.noAmt, noDate: !f.hasDate, chk: f.chk || '', guess: !!f.guess, tr: !!f.transfer, mine: mine, sumFix: f.chk === 'fix', twice: f.fix === 'strike', noAmt: !!f.noAmt, read0: read0, noName: !!f.noName, autoName: !f.noName && memo !== read0, catFrom: catFrom };
+      return { t: t, dup: false, on: !f.transfer && !f.noAmt, noDate: !f.hasDate, chk: f.chk || '', guess: !!f.guess, tr: !!f.transfer, mine: mine, sumFix: f.chk === 'fix', twice: f.fix === 'strike', noAmt: !!f.noAmt, read0: read0, noName: !!f.noName, dayGuess: !!f.dayGuess, autoName: !f.noName && memo !== read0, catFrom: catFrom };
     });
     remarkDups(items);
     return items;
@@ -640,7 +640,7 @@
     return map;
   }
   /* 캡처 목록에서 봐야 하는 내역: 금액을 못 읽었거나, 합계에 맞춰 넣었거나, 그날 합계가 다르거나, 날짜를 못 읽은 것 */
-  function shotNeeds(it, st) { var s = st[day0(it.t.ts)]; return !!(it.noAmt || it.sumFix || (it.noName && !it.dup) || (s && !s.ok) || (it.noDate && !it.dateSet)); }
+  function shotNeeds(it, st) { var s = st[day0(it.t.ts)]; return !!(it.noAmt || it.sumFix || ((it.noName || it.dayGuess) && !it.dup) || (s && !s.ok) || (it.noDate && !it.dateSet)); }
   function shotRows() {
     var lim = shots.limit || SHOT_MAX, only = shots.view === 'check', st = shotDays(), heads = shots.kind === 'shot' && (shots.days || []).length > 0;
     var h = '', shown = 0, more = 0, lastDay = -1;
@@ -656,7 +656,7 @@
           (!s ? '<small>합계와 견주지 못함</small>' : !s.ok ? '<small class="neg">⚠ 합계와 ' + won(Math.abs(s.want - s.got)) + '원 차이</small>' : s.fixed ? '<small class="in">합계에 맞춰 넣음 · 확인</small>' : '<small class="good">✓ 합계 맞음</small>') + '</div>';
       }
       /* 표시(이미 있음 · 금액 확인 …)는 이름이 길어도 잘리지 않게 한다: 이름 쪽이 먼저 줄어든다 */
-      var tags = (it.dup ? '<span class="tag dup">이미 있음</span>' : '') + (it.tr ? '<span class="tag fix">이체</span>' : t.x ? '<span class="tag off">합계 제외</span>' : '') + (it.noAmt ? '<span class="tag dup">금액 못 읽음</span>' : it.sumFix ? '<span class="tag fix">금액 확인</span>' : it.noName && !it.dup ? '<span class="tag fix">이름 확인</span>' : s && !s.ok ? '<span class="tag dup">합계 확인</span>' : '');
+      var tags = (it.dup ? '<span class="tag dup">이미 있음</span>' : '') + (it.tr ? '<span class="tag fix">이체</span>' : t.x ? '<span class="tag off">합계 제외</span>' : '') + (it.noAmt ? '<span class="tag dup">금액 못 읽음</span>' : it.sumFix ? '<span class="tag fix">금액 확인</span>' : it.noName && !it.dup ? '<span class="tag fix">이름 확인</span>' : it.dayGuess && !it.dup ? '<span class="tag fix">날짜 확인</span>' : s && !s.ok ? '<span class="tag dup">합계 확인</span>' : '');
       h += '<div class="tx shot' + (it.on ? ' on' : '') + '"><button class="pick" data-shot="' + i + '"><div class="chk">' + (it.on ? '✓' : '') + '</div><div class="mid">' +
         (tags ? '<div class="name tg"><span class="nm">' + esc(t.memo) + '</span>' + tags + '</div>' : '<div class="name">' + esc(t.memo) + '</div>') + '<div class="meta">' +
         (d.getMonth() + 1) + '월 ' + d.getDate() + '일(' + DAYS[d.getDay()] + ')' + (t.nt ? '' : ' ' + hm(t.ts)) + (it.noDate && !it.dateSet ? ' <b class="neg">날짜 못 읽음</b>' : it.guess ? ' (날짜 짐작)' : '') + ' · ' + catPicture(t.cat, t.type || 'out', icon(t.cat) === '💸' ? NEWICON[t.cat] : '') + ' ' + esc(t.cat) + ' · ' + esc(t.method) +
@@ -736,6 +736,8 @@
       if (nTwice) h += '<p class="help"><b>금액 확인</b> ' + nTwice + '건은 줄이 그어진 「결제 취소」 금액입니다. 두 번 읽은 값이 서로 달랐고 그날 합계로도 가릴 수 없었습니다. 화면의 금액과 같은지 봐 주세요.</p>';
       var nName = shots.items.filter(function (x) { return x.noName && !x.dup; }).length;
       if (nName) h += '<p class="help"><b>이름 확인</b> ' + nName + '건은 이름을 읽지 못해 분류를 이름으로 넣었습니다. 오른쪽 ✎ 로 고칠 수 있습니다.</p>';
+      var nDay = shots.items.filter(function (x) { return x.dayGuess && !x.dup; }).length;
+      if (nDay) h += '<p class="help"><b>날짜 확인</b> ' + nDay + '건은 화면의 날짜를 읽지 못해, 바로 위에 적힌 날의 전날로 넣었습니다. 다르면 오른쪽 ✎ 로 고쳐 주세요.</p>';
       if (nNo) h += '<p class="help"><b class="neg">금액 못 읽음</b> ' + nNo + '건은 오른쪽 ✎ 로 금액을 적어야 넣을 수 있습니다.</p>';
       var late = lateMemos();
       if (late.length) h += '<div class="chkbox ok" id="shotLate">이미 있는 내역 ' + late.length + '건에 메모가 새로 있습니다(' + esc(late[0].o.memo) + ' → <b>' + esc(late[0].memo) + '</b>' + (late.length > 1 ? ' 등' : '') + ').<div class="rowbtn"><button class="btn" data-do="shotmemo">이름을 메모로 바꾸기</button></div></div>';
@@ -888,13 +890,13 @@
       if (left > 0 && daysLeft > 0) h += ' · ' + daysLeft + '일 남음';
       h += '</div>';
       if (now && left > 0) {
-        var d0 = day0(Date.now()), spentToday = 0, later = 0;
-        list.forEach(function (t) { if (t.type !== 'in' && !t.x && t.ts >= d0 && t.ts < d0 + DAY) spentToday += t.amount; });
+        var d0 = day0(Date.now()), spentToday = 0, later = 0, fixToday = 0;   /* 오늘 나간 대출 이자 · 관리비는 오늘 쓸 돈에서 빼지 않는다(남은 날에 고루 나눔) */
+        list.forEach(function (t) { if (t.type !== 'in' && !t.x && t.ts >= d0 && t.ts < d0 + DAY) { if (isFixed(t)) fixToday += t.amount; else spentToday += t.amount; } });
         upcomingFixed().forEach(function (u) { if (u.f.type !== 'in' && u.ts < r[1]) later += u.f.amount; });
         var free = left + spentToday - later, perDay = free / daysLeft, can = perDay - spentToday;
         if (free <= 0) h += '<div class="todaybox over"><span>곧 나갈 고정 지출까지 치면</span><b>' + won(later - left) + '원 모자람</b><small>남은 돈 ' + won(left) + '원 · 이번 달에 더 나갈 고정 지출 ' + won(later) + '원</small></div>';
         else h += '<div class="todaybox' + (can < 0 ? ' over' : '') + '"><span>' + (can >= 0 ? '오늘 쓸 수 있는 돈' : '오늘 쓰기로 한 것보다') + '</span><b>' + won(Math.abs(can)) + '원' + (can < 0 ? ' 더 씀' : '') + '</b>' +
-          '<small>하루 ' + won(perDay) + '원꼴' + (spentToday ? ' · 오늘 ' + won(spentToday) + '원 씀' : '') + (later ? ' · 곧 나갈 고정 지출 ' + won(later) + '원은 빼고 셈' : '') + '</small></div>';
+          '<small>하루 ' + won(perDay) + '원꼴' + (spentToday ? ' · 오늘 ' + won(spentToday) + '원 씀' : '') + (fixToday ? ' · 오늘 나간 고정비 ' + won(fixToday) + '원은 따로 셈' : '') + (later ? ' · 곧 나갈 고정 지출 ' + won(later) + '원은 빼고 셈' : '') + '</small></div>';
       }
     }
     h += '<div class="row3">';
@@ -986,16 +988,32 @@
     if (key !== listKey) { listKey = key; listLimit = 300; }
     return h + groups(list.slice(0, listLimit)) + (list.length > listLimit ? '<button class="more card" data-do="listmore">아래에 ' + (list.length - listLimit) + '건 더 있습니다 · 더 보기</button>' : '');
   }
+  /* 찾는 말을 푼다. 띄어쓰기는 보지 않고(「대출이자」 = 「대출 이자」), 낱말이 여럿이면 모두 맞는 것만 찾는다(「이마트 12월 아내」).
+     날짜는 12/5 · 12월 5일 · 12월 · 2026년 · 오늘 · 어제. 적은 말이 통째로 이름에 있으면 날짜처럼 보여도 그것도 찾는다(「12월 회비」). */
+  function finder(text) {
+    var sq = function (x) { return String(x || '').toLowerCase().replace(/\s+/g, ''); }, nums = function (x) { x = x.replace(/[,원]/g, ''); return /^\d+$/.test(x) ? x : ''; };
+    var whole = sq(text), wn = nums(whole), y = 0, m = 0, d = 0, day = 0, rest = String(text).toLowerCase();
+    var cut = function (re, f) { rest = rest.replace(re, function () { return f.apply(null, arguments) ? ' ' : arguments[0]; }); };
+    cut(/(^|\s)(20\d\d)\s*년(?=\s|\d|$)/, function (a, b, c) { y = +c; return true; });
+    cut(/(^|\s)(\d{1,2})\s*(?:월\s*|[\/.]\s*)(\d{1,2})\s*일?(?=\s|$)/, function (a, b, c, e) { if (+c < 1 || +c > 12 || +e < 1 || +e > 31) return false; m = +c; d = +e; return true; });
+    if (!m) cut(/(^|\s)(\d{1,2})\s*월(?=\s|$)/, function (a, b, c) { if (+c < 1 || +c > 12) return false; m = +c; return true; });
+    if (!m && !y) cut(/(^|\s)(오늘|어제)(?=\s|$)/, function (a, b, c) { day = day0(day0(Date.now()) - (c === '어제' ? DAY / 2 : 0)); return true; });
+    var words = rest.split(/\s+/).filter(Boolean), dated = y || m || day;
+    return function (t) {
+      var hay = [t.memo, t.cat, t.who, t.method, t.card, t.shop].map(sq).join('|'), amt = String(Math.abs(t.amount));
+      if (hay.indexOf(whole) >= 0 || (wn && amt.indexOf(wn) >= 0)) return true;
+      if (!dated && words.length < 2) return false;
+      var a = new Date(t.ts);
+      if ((y && a.getFullYear() !== y) || (m && a.getMonth() + 1 !== m) || (d && a.getDate() !== d) || (day && day0(t.ts) !== day)) return false;
+      return words.every(function (w) { var n = nums(w); return hay.indexOf(w) >= 0 || (n && amt.indexOf(n) >= 0); });
+    };
+  }
   function results() {
-    var k = q.trim().toLowerCase();
-    if (!k) return '<div class="empty">찾을 말을 적어 주세요.<br>가게 이름, 분류, 금액, 날짜(12/5)로 찾습니다.</div>';
-    var kn = k.replace(/[,원\s]/g, '');
-    var isNum = /^[0-9]+$/.test(kn), dm = k.match(/^(\d{1,2})\s*[\/.월]\s*(\d{1,2})\s*일?$/), r = range(cur);
+    var k = q.trim();
+    if (!k) return '<div class="empty">찾을 말을 적어 주세요.<br>가게 이름, 분류, 금액, 날짜(12/5, 12월)로 찾습니다.<br>「이마트 12월」처럼 함께 적어도 됩니다.</div>';
+    var r = range(cur);
     var pool = searchScope === 'month' ? live().filter(function (t) { return t.ts >= r[0] && t.ts < r[1]; }) : live();
-    var list = pool.filter(function (t) {
-      if (dm) { var d = new Date(t.ts); return d.getMonth() + 1 === +dm[1] && d.getDate() === +dm[2]; }
-      return (t.memo + ' ' + t.cat + ' ' + t.who + ' ' + t.method + ' ' + (t.card || '') + ' ' + (t.shop || '')).toLowerCase().indexOf(k) >= 0 || (isNum && String(Math.abs(t.amount)).indexOf(kn) >= 0);
-    }).sort(function (a, b) { return b.ts - a.ts; });
+    var list = pool.filter(finder(k)).sort(function (a, b) { return b.ts - a.ts; });
     if (!list.length) return '<div class="empty illustrated-empty">' + picture('art-search', 'empty-scene') + '찾는 내역이 없습니다.' + (searchScope === 'month' ? '<br>위에서 「모든 달에서」를 눌러 보세요.' : '') + '</div>';
     var s = sums(list);
     return '<div class="day"><span>' + list.length + '건</span><span>' + (s.out ? '-' + won(s.out) + '원' : '') + (s.inn ? ' +' + won(s.inn) + '원' : '') + '</span></div>' + groups(list.slice(0, resLimit), true) +
@@ -1018,8 +1036,9 @@
     openSheet(h + '</div><div class="rowbtn"><button class="btn wide' + (isNow(cur) ? ' ghost' : '') + '" data-do="pickthis">이번 달로</button></div><p class="help">달 아래 숫자는 그 달에 쓴 돈입니다. 화면을 옆으로 밀어도 달이 바뀝니다.</p>');
   }
   DO.pickyear = function (v) { showMonths(pickY + (+v)); };
-  DO.pickmonth = function (v) { cur = norm({ y: pickY, m: +v }); sel = null; closeSheet(); render(); $('view').scrollTop = 0; };
+  DO.pickmonth = function (v) { if (yearMode()) statsMode = 'm'; cur = norm({ y: pickY, m: +v }); sel = null; closeSheet(); render(); $('view').scrollTop = 0; };
   DO.pickthis = function () { cur = periodOf(new Date()); sel = null; closeSheet(); render(); $('view').scrollTop = 0; };
+  DO.goyear = function (v) { cur = norm({ y: +v, m: cur.m }); render(); $('view').scrollTop = 0; };
   DO.gomonth = function (v) { cur = norm({ y: cur.y, m: +v }); statsMode = 'm'; render(); $('view').scrollTop = 0; };
 
   /* ---------- 화면: 통계 ---------- */
@@ -1047,9 +1066,14 @@
     arr.forEach(function (a, i) { h += '<div class="tcol' + (i === 5 ? ' now' : '') + '"><span class="tv">' + (a.v > 0 ? man(a.v) : '') + '</span><i style="height:' + Math.max(a.v > 0 ? 3 : 0, a.v / mx * 90) + 'px"></i><span class="tm">' + (a.c.m + 1) + '월</span></div>'; });
     return h + '</div></div>';
   }
+  /* 날마다 쓰는 돈이 아닌 것: 고정 지출, 고정비로 넣은 것, 한 건 10만 원이 넘는 큰돈 */
+  function isFixed(t) { return !!t.fix || (t.type !== 'in' && !!t.cat && t.cat === real('out', '고정비')); }
+  function isLump(t) { return isFixed(t) || t.amount >= BIG_ONE; }
+  /* 견주는 달의 이름. 지나간 달을 볼 때 「지난달 · 이번 달」이라고 하면 어느 달인지 알 수 없다. */
+  function prevName() { return isNow(cur) ? '지난달' : (shift(cur, -1).m + 1) + '월'; }
   function insights(list, total, r, days) {
     var now = isNow(cur), n = Math.round((r[1] - r[0]) / DAY), out = [], fixedSum = 0, byDay = {}, byWd = [0, 0, 0, 0, 0, 0, 0], i;
-    list.forEach(function (t) { if (t.fix) fixedSum += t.amount; else { var k = day0(t.ts); byDay[k] = (byDay[k] || 0) + t.amount; byWd[new Date(t.ts).getDay()] += t.amount; } });
+    list.forEach(function (t) { if (t.fix) fixedSum += t.amount; else { var k = day0(t.ts); byDay[k] = (byDay[k] || 0) + t.amount; if (!isLump(t)) byWd[new Date(t.ts).getDay()] += t.amount; } });
     var varSum = total - fixedSum;
     if (now && days >= 3 && days < n) {
       var later = 0;
@@ -1057,37 +1081,39 @@
       /* 월말 예상. 예전에는 (고정 지출을 뺀) 쓴 돈을 통째로 날수로 나눠 곱했다. 그러면 월세 · 경조사비처럼 한 번 나가는 큰돈까지
          날마다 쓰는 것으로 쳐서 크게 부풀었다(7일에 217만 원을 썼더니 한 달 961만 원).
          이제는 한 건 10만 원이 넘는 것을 「큰돈」으로 따로 떼고, 나머지 평소 씀씀이만 남은 날수에 곱한다.
-         큰돈은 지난 석 달에 한 달 평균 얼마나 나갔는지 보고, 이번 달에 아직 덜 나간 만큼만 더한다. */
-      var bigSum = 0, bigN = 0, hist = 0, hmon = 0, k;
-      list.forEach(function (t) { if (!t.fix && t.amount >= BIG_ONE) { bigSum += t.amount; bigN++; } });
+         큰돈은 지난 석 달에 한 달 평균 얼마나 나갔는지 보고, 이번 달에 아직 덜 나간 만큼만 더한다.
+         고정비로 넣은 것은 금액이 작아도(통신비 5만 원) 날마다 쓰는 돈이 아니므로 큰돈과 같이 셈한다.
+         견줄 때 고정 지출로 등록한 것과 같은 것은 양쪽에서 뺀다. 곧 나갈 고정 지출로 따로 더하므로, 지난달에 캡처로 넣던 것을 두 번 더하지 않게. */
+      var bigSum = 0, bigN = 0, lump = 0, small = false, reg = function (t) { return !!t.fix || S.fixed.some(function (f) { return !f.off && f.type !== 'in' && (t.amount === f.amount || (t.memo === f.name && Math.abs(t.amount - f.amount) <= f.amount * 0.2)); }); }, hist = 0, hmon = 0, k;
+      list.forEach(function (t) { if (!isLump(t)) return; if (!reg(t)) lump += t.amount; if (!t.fix) { bigSum += t.amount; bigN++; if (t.amount < BIG_ONE) small = true; } });
       for (k = 1; k <= 3; k++) {
         var pl = inPeriod(shift(cur, -k)).filter(function (t) { return t.type !== 'in'; });
-        if (pl.length >= 5) { hmon++; pl.forEach(function (t) { if (!t.fix && t.amount >= BIG_ONE) hist += t.amount; }); }
+        if (pl.length >= 5) { hmon++; pl.forEach(function (t) { if (isLump(t) && !reg(t)) hist += t.amount; }); }
       }
-      var remain = n - days, pace = (varSum - bigSum) / days, bigMore = hmon ? Math.max(0, Math.round((hist / hmon - bigSum) / 10000) * 10000) : 0;
+      var remain = n - days, pace = (varSum - bigSum) / days, bigMore = hmon ? Math.max(0, Math.round((hist / hmon - lump) / 10000) * 10000) : 0;
       var fc = Math.round((total + pace * remain + later + bigMore) / 1000) * 1000;
       var line = '이대로면 이번 달에 <b>약 ' + won(fc) + '원</b>을 쓰게 됩니다.';
       line += '<small class="calc">지금까지 ' + man(total) + '원 + 평소 하루 ' + man(pace) + '원 × 남은 ' + remain + '일' + (bigMore ? ' + 큰돈 약 ' + man(bigMore) + '원' : '') + (later ? ' + 곧 나갈 고정 지출 ' + man(later) + '원' : '') + '</small>';
-      if (bigN) line += '<small>한 건 10만 원이 넘는 큰돈 ' + bigN + '건(' + man(bigSum) + '원)은 날마다 쓰는 돈으로 치지 않았습니다.' + (bigMore ? ' 큰돈은 지난 ' + hmon + '달 평균만큼 더 나간다고 봤습니다.' : '') + '</small>';
+      if (bigN) line += '<small>한 건 10만 원이 넘는 큰돈' + (small ? '과 고정비 ' : ' ') + bigN + '건(' + man(bigSum) + '원)은 날마다 쓰는 돈으로 치지 않았습니다.' + (bigMore ? ' 큰돈은 지난 ' + hmon + '달 평균만큼 더 나간다고 봤습니다.' : '') + '</small>';
       if (S.budget > 0 && who === '전체') line += fc > S.budget ? '<small>예산보다 <b class="neg">' + won(fc - S.budget) + '원</b> 넘칩니다. 하루 ' + won(Math.max(0, (S.budget - total - later - bigMore) / remain)) + '원 아래로 쓰면 맞출 수 있습니다.</small>' : '<small>예산 안에서 <b class="good">' + won(S.budget - fc) + '원</b>이 남을 것 같습니다.</small>';
       out.push(['📈', line]);
     }
     var zero = 0;
     for (i = 0; i < days; i++) if (!byDay[day0(r[0] + i * DAY + DAY / 2)]) zero++;
-    if (days >= 3) out.push(['🌿', '돈을 쓰지 않은 날이 <b>' + zero + '일</b>입니다.<small>' + days + '일 가운데 ' + (days - zero) + '일은 지갑을 열었습니다.</small>']);
+    if (days >= 3) out.push(['🌿', !zero ? '하루도 빠짐없이 돈을 썼습니다.<small>' + days + '일 모두 지갑을 열었습니다.</small>' : '돈을 쓰지 않은 날이 <b>' + zero + '일</b>입니다.<small>' + days + '일 가운데 ' + (days - zero) + '일은 지갑을 열었습니다.</small>']);
     var prev = shift(cur, -1), pr = range(prev), upTo = now ? pr[0] + (Date.now() - r[0]) : pr[1], pc = {}, cc = {};
     inPeriod(prev, upTo).forEach(function (t) { if (t.type !== 'in') pc[t.cat] = (pc[t.cat] || 0) + t.amount; });
     list.forEach(function (t) { cc[t.cat] = (cc[t.cat] || 0) + t.amount; });
     var up = '', upV = 0, dn = '', dnV = 0;
     Object.keys(cc).concat(Object.keys(pc)).forEach(function (k) { var d = (cc[k] || 0) - (pc[k] || 0); if (d > upV) { upV = d; up = k; } if (d < dnV) { dnV = d; dn = k; } });
     if (Object.keys(pc).length) {
-      if (up && upV >= 5000) out.push(['🔺', '<b>' + esc(up) + '</b>' + iga(up) + ' 지난달' + (now ? ' 이맘때' : '') + '보다 <b class="neg">' + won(upV) + '원</b> 늘었습니다.']);
-      if (dn && -dnV >= 5000) out.push(['👍', '<b>' + esc(dn) + '</b>' + eun(dn) + ' 지난달' + (now ? ' 이맘때' : '') + '보다 <b class="good">' + won(-dnV) + '원</b> 줄었습니다.']);
+      if (up && upV >= 5000) out.push(['🔺', '<b>' + esc(up) + '</b>' + iga(up) + ' ' + prevName() + (now ? ' 이맘때' : '') + '보다 <b class="neg">' + won(upV) + '원</b> 늘었습니다.']);
+      if (dn && -dnV >= 5000) out.push(['👍', '<b>' + esc(dn) + '</b>' + eun(dn) + ' ' + prevName() + (now ? ' 이맘때' : '') + '보다 <b class="good">' + won(-dnV) + '원</b> 줄었습니다.']);
     }
     var wdN = [0, 0, 0, 0, 0, 0, 0], best = -1, bestV = 0;
     for (i = 0; i < days; i++) wdN[new Date(r[0] + i * DAY + DAY / 2).getDay()]++;
     for (i = 0; i < 7; i++) if (wdN[i] && byWd[i] / wdN[i] > bestV) { bestV = byWd[i] / wdN[i]; best = i; }
-    if (days >= 14 && best >= 0) out.push(['📅', '<b>' + DAYS[best] + '요일</b>에 가장 많이 씁니다.<small>' + DAYS[best] + '요일 하루 평균 ' + won(bestV) + '원</small>']);
+    if (days >= 14 && best >= 0) out.push(['📅', '<b>' + DAYS[best] + '요일</b>에 가장 많이 씁니다.<small>' + DAYS[best] + '요일 하루 평균 ' + won(bestV) + '원 · 큰돈과 고정비는 빼고 셈</small>']);
     if (fixedSum > 0) out.push(['🔒', '매달 나가는 돈 <b>' + won(fixedSum) + '원</b>, 그 밖에 쓴 돈 <b>' + won(varSum) + '원</b>입니다.']);
     if (!out.length) return '';
     return '<div class="card"><h3>소비 분석</h3>' + out.map(function (o) { return '<div class="ins"><span class="ico sm">' + uiPicture(o[0]) + '</span><p>' + o[1] + '</p></div>'; }).join('') + '</div>';
@@ -1291,7 +1317,7 @@
     h += '<div class="card hero"><div class="chead"><span class="ico lg">' + catPicture(cat, isIn ? 'in' : 'out') + '</span><div><div class="lbl">' + (cur.m + 1) + '월 ' + esc(cat) + '</div><div class="big" style="margin:0">' + won(total) + '<small>원</small></div></div></div>';
     h += '<div class="cmp">' + list.length + '건' + (base > 0 && total > 0 ? ' · ' + (isIn ? '들어온 돈' : '전체 지출') + '의 <b>' + Math.round(total / base * 100) + '%</b>' : '') + (list.length ? ' · 한 번에 평균 ' + won(total / list.length) + '원' : '') + (other > 0 ? '<br>' + (isIn ? '같은 이름으로 나간 돈 ' : '같은 이름으로 들어온 돈 ') + won(other) + '원은 따로' : '') + '</div>';
     var prev = shift(cur, -1), pr = range(prev), pv = inPeriod(prev, now ? pr[0] + (Date.now() - r[0]) : pr[1]).filter(mine).reduce(function (a, t) { return a + t.amount; }, 0);
-    if (pv > 0 || total > 0) { var df = total - pv; if (pv > 0 && df !== 0) h += '<div class="pill ' + ((df > 0) === isIn ? 'good' : 'neg') + '">지난달' + (now ? ' 이맘때' : '') + '보다 ' + won(Math.abs(df)) + '원 ' + (df > 0 ? '늘었음' : '줄었음') + '</div>'; else if (!pv) h += '<div class="pill">지난달' + (now ? ' 이맘때' : '') + '에는 없던 지출</div>'; }
+    if (pv > 0 || total > 0) { var df = total - pv; if (pv > 0 && df !== 0) h += '<div class="pill ' + ((df > 0) === isIn ? 'good' : 'neg') + '">' + prevName() + (now ? ' 이맘때' : '') + '보다 ' + won(Math.abs(df)) + '원 ' + (df > 0 ? '늘었음' : '줄었음') + '</div>'; else if (!pv) h += '<div class="pill">' + prevName() + (now ? ' 이맘때' : '') + '에는 없던 지출</div>'; }
     if (!isIn) {
       var b = S.catBudget[cat] || 0;
       if (b > 0) {
@@ -1366,7 +1392,11 @@
     }
     h += '<div class="card hero"><div class="lbl">' + cur.y + '년 지출</div><div class="big' + (String(Math.round(tot.out)).length > 8 ? ' sm' : '') + '">' + won(tot.out) + '<small>원</small></div><div class="row3"><div><span>들어온 돈</span><b class="in">' + won(tot.inn) + '원</b></div><div><span>남은 돈</span><b class="' + (tot.inn - tot.out < 0 ? 'neg' : '') + '">' + won(tot.inn - tot.out) + '원</b></div><div><span>한 달 평균</span><b>' + won(used ? tot.out / used : 0) + '원</b></div></div>' +
       (best >= 0 ? '<div class="cmp">가장 많이 쓴 달: <b>' + (best + 1) + '월 ' + won(ms[best].out) + '원</b>' + (tot.inn > 0 && tot.inn > tot.out ? ' · 들어온 돈의 <b>' + Math.round((tot.inn - tot.out) / tot.inn * 100) + '%</b>를 남김' : '') + '</div>' : '') + '</div>';
-    if (mx <= 0) return h + '<div class="empty">' + cur.y + '년에는 적힌 내역이 없습니다.</div>';
+    if (mx <= 0) {
+      /* 새해 첫날에는 볼 것이 없다. 내역이 있는 가장 가까운 지난해로 가는 단추를 둔다. */
+      var past = live().reduce(function (a, t) { var y = periodOf(new Date(t.ts)).y; return y < cur.y && y > a ? y : a; }, 0);
+      return h + '<div class="empty">' + cur.y + '년에는 적힌 내역이 없습니다.' + (past ? '<div class="rowbtn mid"><button class="btn" data-do="goyear:' + past + '">' + past + '년 보기</button></div>' : '') + '</div>';
+    }
     var ybars = function (title, key, cls) {
       var top = ms.reduce(function (a, sm) { return Math.max(a, sm[key]); }, 0);
       if (top <= 0) return '';
@@ -1425,13 +1455,14 @@
       var a = new Date(r[0]), b = new Date(r[1] - DAY);
       h += '<div class="card"><h3>날마다 쓴 돈</h3>' + sv + '<div class="axis"><span>' + (a.getMonth() + 1) + '/' + a.getDate() + '</span><span>가장 많이 쓴 날 ' + won(mx) + '원</span><span>' + (b.getMonth() + 1) + '/' + b.getDate() + '</span></div></div>';
     }
-    var wdSum = [0, 0, 0, 0, 0, 0, 0], wdN = [0, 0, 0, 0, 0, 0, 0], wmx = 0, wi;
-    for (wi = 0; wi < days; wi++) { var wk = r[0] + wi * DAY + DAY / 2, wd = new Date(wk).getDay(); wdN[wd]++; wdSum[wd] += byDay[day0(wk)] || 0; }
+    var wdSum = [0, 0, 0, 0, 0, 0, 0], wdN = [0, 0, 0, 0, 0, 0, 0], wmx = 0, wi, daily = {}, lumps = 0;
+    list.forEach(function (t) { if (isLump(t)) lumps++; else { var k = day0(t.ts); daily[k] = (daily[k] || 0) + t.amount; } });
+    for (wi = 0; wi < days; wi++) { var wk = r[0] + wi * DAY + DAY / 2, wd = new Date(wk).getDay(); wdN[wd]++; wdSum[wd] += daily[day0(wk)] || 0; }
     for (wi = 0; wi < 7; wi++) wmx = Math.max(wmx, wdN[wi] ? wdSum[wi] / wdN[wi] : 0);
     if (days >= 7 && wmx > 0) {
       h += '<div class="card"><h3>요일마다<small>하루 평균</small></h3><div class="trend wd">';
       [1, 2, 3, 4, 5, 6, 0].forEach(function (d) { var v = wdN[d] ? wdSum[d] / wdN[d] : 0; h += '<div class="tcol' + (v === wmx ? ' now' : '') + '"><span class="tv">' + (v > 0 ? man(v) : '') + '</span><i style="height:' + Math.max(v > 0 ? 3 : 0, v / wmx * 80) + 'px"></i><span class="tm">' + DAYS[d] + '</span></div>'; });
-      h += '</div></div>';
+      h += '</div>' + (lumps ? '<p class="help">10만 원이 넘는 큰돈과 고정비 ' + lumps + '건은 빼고 셈합니다.</p>' : '') + '</div>';
     }
     var top5 = list.filter(function (t) { return t.amount > 0; }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, 5);
     if (top5.length >= 3) {
@@ -1443,7 +1474,7 @@
     inPeriod(shift(cur, -1), nowM ? pr[0] + (Date.now() - r[0]) : pr[1]).forEach(function (t) { if (t.type !== 'in') { pc[t.cat] = (pc[t.cat] || 0) + t.amount; pTot += t.amount; } });
     if (pTot > 0) {
       var ck = Object.keys(byCat).concat(Object.keys(pc)).filter(function (k, i, a) { return a.indexOf(k) === i; }).sort(function (a, b) { return Math.max(byCat[b] || 0, pc[b] || 0) - Math.max(byCat[a] || 0, pc[a] || 0); }).slice(0, 6);
-      h += '<div class="card"><h3>지난달과 견주기<small>' + (nowM ? '지난달 이맘때까지' : '지난달 전체') + '</small></h3><div class="vs head"><span></span><span>지난달</span><span>이번 달</span><span>차이</span></div>';
+      h += '<div class="card"><h3>' + prevName() + '과 견주기<small>' + (nowM ? '지난달 이맘때까지' : prevName() + ' 전체') + '</small></h3><div class="vs head"><span></span><span>' + prevName() + '</span><span>' + (nowM ? '이번 달' : (cur.m + 1) + '월') + '</span><span>차이</span></div>';
       ck.forEach(function (k) { var a = pc[k] || 0, b = byCat[k] || 0, d = b - a; h += '<button class="vs" data-cat="' + esc(k) + '"><span><span class="em">' + catPicture(k, 'out') + ' </span>' + esc(k) + '</span><span>' + man(a) + '</span><span><b>' + man(b) + '</b></span><span class="' + (d > 0 ? 'neg' : d < 0 ? 'good' : '') + '">' + (d > 0 ? '▲' : d < 0 ? '▼' : '') + man(Math.abs(d)) + '</span></button>'; });
       var dt = total - pTot;
       h += '<div class="vs foot"><span>모두</span><span>' + man(pTot) + '</span><span><b>' + man(total) + '</b></span><span class="' + (dt > 0 ? 'neg' : dt < 0 ? 'good' : '') + '">' + (dt > 0 ? '▲' : dt < 0 ? '▼' : '') + man(Math.abs(dt)) + '</span></div></div>';
@@ -1577,7 +1608,7 @@
       hp('새는 돈 찾기', '이번 달 분석에 나옵니다. 오늘까지 30일을 봅니다. 수수료, 구독, 자주 쓰는 작은 돈, 오른 구독료를 보여 주고, [내역 보기]로 하나씩 볼 수 있습니다. 위에서 사람을 고르면 그 사람 것만 봅니다. ✕ 를 누른 줄은 이 기기에서 다시 묻지 않습니다.') +
       hp('정리할 것', '이번 달 분석에 나옵니다. 「기타」가 많거나, 같은 가게가 여러 분류에 있거나, 한두 번만 쓴 분류가 여럿이면 알려 줍니다. ✕ 를 누른 줄은 다시 묻지 않습니다.') +
       hp('분류 합치기', '설정 → 분류 고치기에서 분류 이름을 이미 있는 분류 이름으로 바꾸면 합쳐집니다. 합치거나 이름을 바꾼 것은 기억해서 다음에 넣을 때도 따릅니다(「합쳐 둔 분류」의 ✕ 로 그만둠).') +
-      hp('찾기', '위쪽 돋보기. 가게 · 분류 · 금액 · 날짜(12/5)로 찾습니다.') +
+      hp('찾기', '위쪽 돋보기. 가게 · 분류 · 금액 · 날짜(12/5, 12월, 어제)로 찾습니다. 「이마트 12월」처럼 함께 적으면 모두 맞는 것만 나옵니다.') +
       hp('공유', '위쪽 동그란 점이 초록이면 다 맞춘 것, 노랑이면 올릴 것이 남은 것, 빨강이면 문제가 있는 것입니다. 점을 누르면 바로 맞춥니다. 한쪽 휴대폰만 새 판이면 다른 쪽 첫 화면에 알려 줍니다.') +
       hp('되돌리기', '지우거나 바꾼 직후에는 아래 [되돌리기]. 시간이 지났으면 설정 → 보관의 자동 보관에서 그날 모습으로 되돌립니다.') + '</p>' +
       '<div class="rowbtn"><button class="btn ghost" data-act="news">새로 바뀐 것 보기</button>' + (canScreens() ? '<button class="btn ghost" data-do="screens">새 화면 확인하기</button>' : '') + (WEB ? '' : '<button class="btn ghost" data-act="update">새 판 받으러 가기</button>') + '<button class="btn ghost" data-act="report">문제 보내기</button></div>' +
@@ -1771,7 +1802,7 @@
       ['_new', '_pending', '_cat0', '_neg', '_catTouched', '_shot', '_ts0'].forEach(function (k) { delete form[k]; });
       if (form.who !== who0) it.mine = true;
       if (form.cat !== cat0) it.catEdited = true;
-      if (day0(form.ts) !== day0(it.t.ts)) { it.noDate = false; it.guess = false; }
+      if (day0(form.ts) !== day0(it.t.ts)) { it.noDate = false; it.guess = false; it.dayGuess = false; }
       it.t = form; it.on = true; it.noAmt = false; it.sumFix = false; it.noName = false; saving = false;
       /* 틀리게 읽힌 이름을 바로잡은 것이면(겟돈 → 곗돈) 같은 글로 읽힌 나머지도 함께 바꾸고, 넣을 때 기억해 둔다.
          저절로 바꿔 둔 이름을 읽힌 대로 되돌렸으면 기억한 것을 잊는다. */
@@ -2248,8 +2279,9 @@
 
   /* ---------- 처음 안내 · 새로 바뀐 것 · 문제 보내기 ---------- */
   /* 넷째 칸은 그 소식이 실린 번호(없으면 1). 새 판으로 바꾼 사람에게는 아직 못 본 번호의 소식만 보여 준다. */
-  var NEWS_N = 13;
+  var NEWS_N = 14;
   var NEWS = [
+    ['🎍', '고정비와 새해 셈을 바로잡았습니다', '대출 이자나 관리비가 나간 날에도 「오늘 쓸 수 있는 돈」이 갑자기 줄지 않습니다. 월말 예상도 고정비를 날마다 쓰는 돈으로 치지 않아 숫자가 전과 다를 수 있습니다. 한 해 보기는 화살표로 한 해씩 넘기고, 찾기는 「이마트 12월」처럼 적어도 됩니다.', 14],
     ['📝', '나중에 적은 메모도 채웁니다', '뱅크샐러드에서 메모를 나중에 적었으면 그 화면을 다시 올려 주세요. 이미 있는 내역에 메모가 새로 있으면 알려 주고, [이름을 메모로 바꾸기]를 누르면 채웁니다. 화면을 여러 장 나눠 찍어 올려도 겹치거나 빠지지 않게 고쳤습니다.', 13],
     ['🔎', '캡처에서 빠지던 내역을 읽습니다', '이름이나 메모가 「밥」처럼 한 글자인 것, 연회비 · 포인트가 든 것도 넣습니다. 요일을 잘못 읽어 먼 달로 가던 날짜도 바로잡습니다. 전에 빠진 것이 있으면 그 캡처를 다시 올려 주세요. 이미 있는 내역은 빼고 넣습니다.', 12],
     ['💧', '새는 돈을 찾아 줍니다', '분석 화면에 「새는 돈 찾기」가 생겼습니다. 지난 30일의 수수료, 구독, 카페 · 배달 · 편의점 · 택시처럼 자주 쓰는 돈과 오른 구독료를 모아 보여 줍니다. 필요한 돈이면 ✕ 를 누르세요.', 11],
@@ -2545,6 +2577,8 @@
     var pl = periodLabel(cur), pi = pl.indexOf(' ('), ny = new Date().getFullYear();
     $('monthLabel').innerHTML = (cur.y === ny ? '' : cur.y + '년 ') + (cur.m + 1) + '월' + (pi > 0 ? '<small>' + esc(pl.slice(pi + 2, -1)) + '</small>' : '');
     $('monthLabel').classList.toggle('past', !isNow(cur));
+    if (yearMode()) { $('monthLabel').textContent = cur.y + '년'; $('monthLabel').classList.toggle('past', cur.y !== periodOf(new Date()).y); }
+    $('prevM').setAttribute('aria-label', yearMode() ? '이전 해' : '이전 달'); $('nextM').setAttribute('aria-label', yearMode() ? '다음 해' : '다음 달');
     if (tab === 'set') detail = null;
     $('view').innerHTML = detail ? viewCat() : tab === 'list' ? viewList() : tab === 'cal' ? viewCal() : tab === 'stats' ? viewStats() : viewSet();
     $('fab').hidden = tab === 'set' || searching;
@@ -2558,8 +2592,11 @@
   }
 
   /* ---------- 누르기 ---------- */
-  $('prevM').onclick = function () { sel = null; cur = shift(cur, -1); render(); };
-  $('nextM').onclick = function () { sel = null; cur = shift(cur, 1); render(); };
+  /* 한 해 보기에서는 화살표와 밀기가 한 해씩 움직인다 */
+  function yearMode() { return tab === 'stats' && statsMode === 'y' && !detail && !searching; }
+  function step(k) { sel = null; cur = shift(cur, yearMode() ? k * 12 : k); render(); }
+  $('prevM').onclick = function () { step(-1); };
+  $('nextM').onclick = function () { step(1); };
   $('monthLabel').onclick = function () { showMonths(); };
   var sw = null;
   $('view').addEventListener('touchstart', function (e) { var t = e.touches[0]; sw = e.touches.length === 1 && !e.target.closest('.scroll, input, textarea') ? [t.clientX, t.clientY, Date.now()] : null; }, { passive: true });
@@ -2568,7 +2605,7 @@
     var t = e.changedTouches[0], dx = t.clientX - sw[0], dy = t.clientY - sw[1], dt = Date.now() - sw[2];
     sw = null;
     if (tab === 'set' || searching || sel || Math.abs(dx) < 90 || Math.abs(dy) > 45 || dt > 600) return;
-    cur = shift(cur, dx < 0 ? 1 : -1); render();
+    step(dx < 0 ? 1 : -1);
   }, { passive: true });
   $('fab').onclick = function () { var n = new Date(); presetTs = tab === 'cal' && calDay && calDay !== day0(Date.now()) ? calDay + (n.getHours() * 60 + n.getMinutes()) * 60000 : 0; editTx(null); };
   $('shotBtn').onclick = showAddMenu;

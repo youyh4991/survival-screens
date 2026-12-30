@@ -323,6 +323,38 @@
     c.forEach(function (x) { var n = c.filter(function (y) { return Math.abs(y.l - x.l) < W * 0.015; }).length + (/[|│ㅣ¦]/.test(x.t) ? 1 : 0); if (n > bn || (n === bn && best && x.l < best)) { bn = n; best = x.l; } });
     return best;
   }
+  /* 날짜 글자를 통째로 못 읽은 머리글: 같은 줄 오른쪽의 하루 합계만 남아 있다. 이름도 분류도 없는 금액이 바로 아래(다음 머리글까지) 내역의 합과
+     꼭 같으면 거기서 날이 바뀐 것이다. 꼭 같지 않으면 아무것도 하지 않는다. 날짜는 위아래 머리글 사이의 날로, 여럿이면 위 머리글의 하루 앞으로 보고 guess 를 단다. */
+  function lostHeads(lines, W, heads, colL) {
+    var D = 86400000, left = colL || W * 0.17, found = [];
+    var amts = lines.filter(function (x) { return x.amt && !x.head && !x.tot && x.r > W * 0.75; }).sort(function (a, b) { return a.top - b.top; });
+    amts.forEach(function (L, i) {
+      var up = null, dn = null;
+      heads.forEach(function (h) { if (h.b <= L.cy) { if (!up || h.top > up.top) up = h; } else if (!dn || h.top < dn.top) dn = h; });
+      if (!up || !up.hdate || Math.abs(up.cy - L.cy) < Math.max(up.h, L.h)) return;
+      var next = amts[i + 1]; if (!next || (dn && next.top > dn.top)) return;
+      var own = lines.some(function (y) {
+        if (y === L || y.amt || y.head) return false;
+        if (Math.abs(y.cy - L.cy) < Math.max(y.h, L.h) * 0.75) return y.r <= L.l + 4 && y.l > left - W * 0.05;
+        return y.cy > L.cy && y.cy < next.cy - Math.max(next.h, y.h) * 0.75;
+      });
+      if (own) return;
+      var end = dn ? dn.top : 1e9, net = 0, out = 0, unknown = false;
+      amts.slice(i + 1).forEach(function (a) {
+        if (a.top >= end) return;
+        var off = lines.some(function (y) { return /취소/.test(y.t) && y.l > W * 0.5 && y.cy >= a.cy - a.h * 0.5 && y.cy < a.cy + a.h * 2.2; }), g = (a.amt.sign === '+' ? 1 : -1) * (off ? -1 : 1);
+        if (!a.amt.v) unknown = true;
+        net += g * a.amt.v; if (g < 0) out -= a.amt.v;
+      });
+      var sums = signedAmounts(L.t.replace(HEAD_WORDS, ' ')), wants = sums.length ? wantsOf(sums) : [];
+      if (unknown || wants.indexOf(net) < 0 || !net) return;
+      var date = up.hdate - D, d = new Date(date); d.setHours(0, 0, 0, 0); date = d.getTime();
+      if (dn && dn.hdate && date <= dn.hdate) return;
+      found.push({ L: L, date: date, guess: !(dn && dn.hdate && Math.round((up.hdate - dn.hdate) / D) === 2) });
+    });
+    found.forEach(function (f) { f.L.head = true; f.L.hdate = f.date; f.L.hguess = f.guess; f.L.rest = f.L.t; f.L.amt = null; heads.push(f.L); });
+    if (found.length) heads.sort(function (p, q) { return p.top - q.top; });
+  }
   function parseBanksalad(lines, W, now, opts) {
     var heads = [];
     lines.forEach(function (x) { if (WDH.test(x.t)) return; var f = fuzzyHead(x, W, now); if (f) { x.head = true; x.hdate = f.date; if (f.alts.length > 1) x.hdalts = f.alts; x.rest = x.t.slice(f.len); heads.push(x); } else if (x.sure && x.hdate) { x.head = true; x.rest = ''; x.sums0 = x.sums; heads.push(x); } });
@@ -333,6 +365,7 @@
     /* 가게 이름 왼쪽의 동그란 그림이 글자(「W」 등)로 읽힌 것. 글이 시작하는 자리보다 왼쪽에 있다.
        폭으로만 가리면 「밥」 「약값」처럼 짧은 이름과 메모까지 버린다. */
     var colL = textLeft(lines, W), isIcon = function (x) { return x.t.length <= 2 && (x.r < (colL || W * 0.22) || (x.r < W * 0.22 && !/[가-힣A-Za-z0-9]/.test(x.t))); };
+    lostHeads(lines, W, heads, colL);
     var onHead = function (x) { return heads.some(function (h) { return Math.abs(h.cy - x.cy) < Math.max(h.h, x.h) * 0.9; }); };
     heads.forEach(function (h) {
       var txt = h.rest;
@@ -453,7 +486,7 @@
       var date = hd, hasDate = !!date;
       if (!date) { var n = new Date(now); date = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime(); }
       out.push({ ts: date + (time ? (time[0] * 60 + time[1]) * 60000 : 12 * 3600000), amount: a.amt.v, type: type, memo: name, shop: shop, cat: cat.slice(0, 12), via: via, method: method, hasTime: !!time, hasDate: hasDate, raw: [shop, a.t, catLine, memo].join(' ').slice(0, 200),
-        _head: head, _alts: a.amt.alts || (a.amt.alt ? [a.amt.alt] : []), noName: !memo && !shop, _differ: !!a.amt.differ, _unk: !!a.amt.unknown, _orph: !!a.amt.orphan, _cancel: cancel, _txt: a.t });
+        _head: head, _alts: a.amt.alts || (a.amt.alt ? [a.amt.alt] : []), noName: !memo && !shop, guess: head && head.hguess ? true : undefined, dayGuess: !!(head && head.hguess), _differ: !!a.amt.differ, _unk: !!a.amt.unknown, _orph: !!a.amt.orphan, _cancel: cancel, _txt: a.t });
     });
     /* 하루 합계와 견주기: 맨 아래 날은 화면이 잘렸을 수 있으므로 맞을 때만 알려 준다.
        합이 안 맞으면 차례로 해 본다.
