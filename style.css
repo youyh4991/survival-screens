@@ -129,7 +129,9 @@ html.accented[data-theme=dark] { --hero-start: var(--mint); --hero-end: var(--mi
 .ico.sm { width: 36px; height: 36px; font-size: 17px; }
 .ico.lg { width: 56px; height: 56px; font-size: 28px; }
 .tx .mid { flex: 1; min-width: 0; }
-.tx .name { font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.3px; }
+/* 가게 이름은 줄을 바꿔 끝까지 보여 준다. 한 줄이면 큰 글자에서 「롯데백화…」처럼 어디인지 알 수 없게 잘린다. */
+.tx .name { font-weight: 700; font-size: 16px; line-height: 1.35; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; overflow: hidden; letter-spacing: -.3px; }
+.tx .name.tg .nm { line-height: 1.35; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; } .tx .name .tag { white-space: nowrap; }
 /* 이름 옆의 표시(자동 · 고정 · 이미 있음 …): 자리가 모자라면 이름이 먼저 줄어들고(두 글자쯤은 남김), 그래도 모자랄 때만 표시가 줄어든다.
    줄어드는 비율을 100 대 1 로 두었더니 표시가 0.2px 줄어 「이미 있…」로 잘렸다. 그래서 비율을 아주 크게 둔다. */
 .tx .name.tg { display: flex; align-items: center; } .tx .name.tg .nm { flex: 0 1000000 auto; min-width: 2.2em; overflow: hidden; text-overflow: ellipsis; } .tx .name.tg .tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; vertical-align: 0; }
@@ -214,7 +216,7 @@ textarea.t { min-height: 84px; resize: vertical; font-size: 14px; }
 .kv .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ok { color: var(--good); font-weight: 700; } .no { color: var(--red); font-weight: 700; }
 .li { display: flex; align-items: center; padding: 10px 0; font-size: 15px; }
-.li .lt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } .li .lt small { display: block; color: var(--sub); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.li .lt { flex: 1; min-width: 0; overflow: hidden; line-height: 1.4; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; font-weight: 600; } .li .lt small { display: block; color: var(--sub); font-size: 12px; font-weight: 600; }
 .li b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .li > button { width: 34px; height: 34px; border-radius: 50%; background: var(--field); color: var(--sub); flex: none; }
 button.li { width: 100%; text-align: left; } button.li:active { opacity: .6; }
@@ -257,17 +259,15 @@ button.li { width: 100%; text-align: left; } button.li:active { opacity: .6; }
 @keyframes pop { from { transform: scale(.92); opacity: 0; } }
 .dbox p { margin: 0 0 8px; font-size: 18px; font-weight: 700; line-height: 1.45; letter-spacing: -.4px; }
 .dbox .rowbtn { flex-wrap: nowrap; } .dbox .btn { flex: 1; min-width: 0; min-height: 50px; border-radius: 16px; font-size: 16px; padding-left: 8px; padding-right: 8px; }
-#toast { position: fixed; left: 50%; bottom: 158px; transform: translateX(-50%); background: var(--inv); color: var(--invt); padding: 12px 18px; border-radius: 16px; font-size: 14px; font-weight: 600; z-index: 40; white-space: nowrap; max-width: 92%; display: flex; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
-#toast span { overflow: hidden; text-overflow: ellipsis; }
-#toast button { color: var(--green2); font-weight: 800; padding: 4px 2px; }
+#toast { position: fixed; left: 50%; bottom: 158px; transform: translateX(-50%); background: var(--inv); color: var(--invt); padding: 12px 18px; border-radius: 16px; font-size: 14px; font-weight: 600; z-index: 40; width: max-content; max-width: 92%; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; display: flex; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+#toast span { min-width: 0; }
+#toast button { flex: none; white-space: nowrap; color: var(--green2); font-weight: 800; padding: 4px 2px; }
 [data-theme=dark] #toast button { color: var(--green); }
 
 /* 글자를 크게 했을 때 금액이 잘리지 않게 */
 .bigfont .row3 { flex-wrap: wrap; }
-/* 큰 글씨에서는 이름 옆에 표시를 둘 자리가 없다(이름이 한 글자만 남았음). 한 줄에 안 들어가면 표시를 이름 아래 줄로 내린다. */
-.bigfont .tx .name.tg { flex-wrap: wrap; margin-left: -6px; } .bigfont .tx .name.tg .nm { max-width: calc(100% - 6px); margin-left: 6px; }
-/* 아주 좁은 화면(화면 크게 보기를 켠 휴대폰)도 같다 */
-@media (max-width: 340px) { .tx .name.tg { flex-wrap: wrap; margin-left: -6px; } .tx .name.tg .nm { max-width: calc(100% - 6px); margin-left: 6px; } }
+/* 이름과 표시가 한 줄에 안 들어가면 표시를 이름 아래 줄로 내린다(이름이 「맥도날/드」처럼 끊기지 않게) */
+.tx .name.tg { flex-wrap: wrap; margin-left: -6px; } .tx .name.tg .nm { max-width: calc(100% - 6px); margin-left: 6px; }
 .bigfont .row3 > div { flex: 1 1 40%; }
 .bigfont .csum > div { padding: 10px 7px; }
 /* 숫자를 많이 줄여야 할 때 fit() 이 먼저 자리를 넓힌다: 합계 칸은 두 줄로, 달력은 빼기 표시(-)를 뺀다 */
@@ -375,7 +375,7 @@ button.li { width: 100%; text-align: left; } button.li:active { opacity: .6; }
 .trend.wd { height: 124px; }
 .vs { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%; padding: 9px 0; font-size: 14px; text-align: right; align-items: baseline; font-variant-numeric: tabular-nums; }
 .vs span { white-space: nowrap; min-width: 0; }
-.vs span:first-child { text-align: left; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.vs span:first-child { text-align: left; font-weight: 600; overflow: hidden; line-height: 1.35; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 .vs.head { font-size: 12px; color: var(--sub); font-weight: 600; padding: 0 0 4px; } .vs.foot { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 12px; font-weight: 700; }
 .vs .neg, .vs .good { font-weight: 700; font-size: 13px; }
 

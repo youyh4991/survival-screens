@@ -496,7 +496,7 @@
            그런 내역의 숫자 한 자리를 헷갈리는 짝(1↔4 등)으로 바꾸면 합계가 맞고, 그런 후보가 하나뿐일 때만 고친다.
            줄이 없는 금액은 건드리지 않는다: 내역 하나를 통째로 못 읽은 것을 다른 금액을 고쳐 가려 버리면 안 된다.
        2) 와 3) 으로 고친 내역은 fix 로 표시해 사용자가 확인하게 한다. */
-    var days = [], sgn = function (o) { return o.type === 'in' ? 1 : -1; };
+    var days = [], lowDay = null, sgn = function (o) { return o.type === 'in' ? 1 : -1; };
     var netOf = function (list) { return list.reduce(function (t, o) { return t + sgn(o) * o.amount; }, 0); };
     var CONFUSE = { '41': 1, '14': 1, '71': 1, '17': 1, '83': 1, '38': 1, '80': 1, '08': 1, '65': 1, '56': 1, '94': 1, '49': 1, '86': 1, '68': 1, '60': 1, '06': 1, '90': 1, '09': 1, '53': 1, '35': 1, '72': 1, '27': 1, '98': 1, '89': 1 };
     heads.forEach(function (h, i) {
@@ -557,6 +557,7 @@
         if (cands.length === 1) { cands[0].o.was = cands[0].o.amount; cands[0].o.amount = cands[0].to; cands[0].o.fix = 'digit'; ok = true; want = cands[0].w; fixed++; }
       }
       var live = mine.filter(function (o) { return !o._drop; });
+      if (!ok && last) lowDay = { date: h.hdate, wants: wants };
       if (ok || !last) days.push({ date: h.hdate, ok: ok, want: want, got: netOf(live.filter(function (o) { return !o._unk; })), n: live.length, fixed: fixed });
       live.forEach(function (o) { o.chk = o.fix ? 'fix' : ok ? 'ok' : last ? '' : 'bad'; });
     });
@@ -565,7 +566,7 @@
     out.forEach(function (o) { if (o._differ && !o.fix && o.chk !== 'ok') { o.fix = 'strike'; o.chk = 'fix'; } });
     out.forEach(function (o) { if (o._unk) o.noAmt = true; delete o._head; delete o._alts; delete o._differ; delete o._unk; delete o._orph; delete o._cancel; delete o._txt; });
     if (out.length) out[out.length - 1].edge = true;   /* 화면 맨 아래 내역: 메모나 「결제 취소」가 잘렸을 수 있다 */
-    return { items: out, kind: 'banksalad', days: days, heads: heads.filter(function (h) { return h.hdate; }).map(function (h) { return { date: h.hdate, top: h.top, wants: h.sums.length ? wantsOf(h.sums) : null, out: onlyOut(h.sums) }; }) };
+    return { items: out, kind: 'banksalad', days: days, low: lowDay, heads: heads.filter(function (h) { return h.hdate; }).map(function (h) { return { date: h.hdate, top: h.top, wants: h.sums.length ? wantsOf(h.sums) : null, out: onlyOut(h.sums) }; }) };
   }
 
   /* 화면마다 되풀이해 찍히는 것을 걷어 낸다: 맨 아래 단추 줄(홈 · 자산 · 가계부 …)과 「AD」가 붙은 광고 칸.
@@ -846,7 +847,32 @@
     if (t.hasTime && !o.hasTime) { o.ts = midnight(o.ts) + (t.ts - midnight(t.ts)); o.hasTime = true; }
     if (t.hasDate && !o.hasDate) { o.ts = midnight(t.ts) + (o.ts - midnight(o.ts)); o.hasDate = true; delete o.guess; }
   }
+  /* 똑같은 내역(1,500원 지하철)이 잇달아 있으면 장을 놓을 자리나 겹친 자리가 여럿일 수 있다. 처음 고른 자리로 이어서 하루 합계가 안 맞는 날이
+     있으면, 자리를 하나씩 달리해 보고 안 맞는 날이 더 적은 쪽을 고른다.
+     맨 아래 날은 화면이 잘려 원래 안 맞을 수 있다. 그날만 맞게 되는 자리는 내역 수가 늘지 않을 때만 받아들인다
+     (안 찍힌 1,500원을, 겹쳐 찍힌 다른 1,500원을 두 번 세어 메우지 않게). */
   function joinBanksalad(reads) {
+    var copy = function () { return reads.map(function (x) { return { i: x.i, s: x.s, r: { heads: x.r.heads, items: x.r.items.map(function (t) { var o = {}; for (var k in t) o[k] = t[k]; return o; }) } }; }); };
+    var plan = {}, best = joinOnce(copy(), plan), tries = 0;
+    var beats = function (a, b) { return a.off < b.off || (a.off === b.off && a.lowOff < b.lowOff && a.items.length <= b.items.length); };
+    for (var round = 0; round < 3 && best.off + best.lowOff > 0; round++) {
+      var win = null, winPlan = null;
+      best.ways.forEach(function (w) {
+        w.other.forEach(function (v) {
+          if (tries >= 160 || (win && !win.off && !win.lowOff)) return;
+          var pl = {}, k; for (k in plan) pl[k] = plan[k];
+          pl[w.key] = v; tries++;
+          var got = joinOnce(copy(), pl);
+          if (beats(got, best) && (!win || beats(got, win))) { win = got; winPlan = pl; }
+        });
+      });
+      if (!win) break;
+      best = win; plan = winPlan;
+    }
+    return best;
+  }
+  function joinOnce(reads, plan) {
+    var ways = [], off = 0, lowOff = 0;
     /* 줄 세우기: 날짜 머리글이 있는 장은 날짜로(같은 날짜로 시작하면 그 머리글이 더 아래에 있는 장이 먼저),
        머리글이 하나도 없는 장(하루 내역이 한 화면을 넘음)은 겹치는 장 옆에 끼운다. */
     var order = reads.filter(function (x) { return x.r.heads.length; }).sort(function (a, b) { return b.r.heads[0].date - a.r.heads[0].date || b.r.heads[0].top - a.r.heads[0].top || a.i - b.i; });
@@ -856,11 +882,17 @@
       for (k = 0; k < left.length && !moved; k++) {
         /* 자리마다 앞 장의 끝 · 뒷장의 처음과 겹치는 내역 수를 더해 가장 많은 자리로. 비기면 고른 차례가 바로 옆인 쪽. */
         var best = 0, H = left[k].r.items, over = function (A, B) { var js = joints(A, B); return js.length ? Math.min(B.length, A.length - js[0]) : 0; };
-        at = -1;
+        at = -1; var spots = [];
         for (var q = 0; q <= order.length; q++) {
           var pv = order[q - 1], nx = order[q], sc = (pv ? over(pv.r.items, H) : 0) + (nx ? over(H, nx.r.items) : 0);
           if (sc && ((pv && Math.abs(pv.i - left[k].i) === 1) || (nx && Math.abs(nx.i - left[k].i) === 1))) sc += 0.5;
+          if (sc) spots.push(q);
           if (sc > best) { best = sc; at = q; }
+        }
+        if (at >= 0) {
+          var kk = 'at' + left[k].i;
+          if (plan[kk] != null && spots.indexOf(plan[kk]) >= 0) at = plan[kk];
+          ways.push({ key: kk, other: spots.filter(function (v) { return v !== at; }) });
         }
         if (at >= 0) { order.splice(at, 0, left.splice(k, 1)[0]); moved = true; }
       }
@@ -885,6 +917,9 @@
         /* 똑같은 내역이 잇달아 있으면 겹친 자리가 여럿일 수 있다. 그날이 이 장에서 끝나면, 머리글의 하루 합계가 맞는 자리를 고른다. */
         var day = lead.length && lead[0].hasDate ? midnight(lead[0].ts) : B[0] && B[0].hasDate ? midnight(B[0].ts) : 0, want = day && heads[dayKey(day)] && heads[dayKey(day)].wants;
         if (want && x.r.heads.some(function (h) { return h.date < day; })) js.concat([M.length]).some(function (c) { if (want.indexOf(netAt(M.slice(0, c).concat(M.slice(c), B.slice(M.length - c)), day)) < 0) return false; o = c; return true; });
+        var ko = 'o' + x.i;
+        if (plan[ko] != null && js.indexOf(plan[ko]) >= 0) o = plan[ko];
+        ways.push({ key: ko, other: js.filter(function (v) { return v !== o; }) });
       } else pairs = looseJoint(M, B);
       if (pairs) {
         /* 짝이 있는 것은 합치고, 이 장에만 있는 것은 제자리에 끼운다. */
@@ -904,20 +939,21 @@
       for (var z = M.length - 2; z >= 0; z--) if (!M[z].hasDate && M[z + 1].hasDate && !order[0].r.heads.length) { M[z].ts = midnight(M[z + 1].ts) + (M[z].ts - midnight(M[z].ts)); M[z].hasDate = true; M[z].guess = true; }
     });
     /* 이어 붙인 뒤에 날마다 합계를 다시 견준다. 한 장만으로는 하루가 두 장에 걸리면 견줄 수 없었다. 맨 아래 날은 화면이 잘렸을 수 있어 맞을 때만 적는다. */
-    var days = [], low = dates[0];
+    var days = [], low = dates[0], lowDay = null;
     Object.keys(heads).forEach(function (key) {
       var h = heads[key], mine = M.filter(function (t) { return t.hasDate && midnight(t.ts) === h.date; }), known = mine.filter(function (t) { return !t.noAmt; });
       if (!h.wants) return;
       var net = netAt(known, h.date), ok = known.length === mine.length && (h.wants.indexOf(net) >= 0 || (h.out && h.wants.indexOf(sumOut(known)) >= 0) || (movedSum(known) !== 0 && h.wants.indexOf(net - movedSum(known)) >= 0));
-      if (!ok && h.date === low) return;
+      if (!ok) { if (h.date === low) lowOff++; else off++; }
+      if (!ok && h.date === low) { lowDay = { date: h.date, wants: movedSum(known) ? h.wants.concat(h.wants.map(function (w) { return w + movedSum(known); })) : h.wants }; return; }
       days.push({ date: h.date, ok: ok, want: ok ? net : h.wants[0], got: net, n: mine.length, fixed: mine.filter(function (t) { return t.chk === 'fix'; }).length });
       mine.forEach(function (t) { if (t.chk !== 'fix') t.chk = ok ? 'ok' : 'bad'; });
     });
-    return { items: M, days: days };
+    return { items: M, days: days, low: lowDay, off: off, lowOff: lowOff, ways: ways };
   }
 
   /* 여러 장을 한꺼번에: 겹쳐 찍힌 같은 내역은 한 번만(같은 그림 안의 두 건은 따로 둔다).
-     돌려주는 것: { items, days(하루 합계와 견준 결과), kind } */
+     돌려주는 것: { items, days(하루 합계와 견준 결과), kind, low(맨 아래 날의 합계가 안 맞을 때만: 화면이 잘렸거나 빠진 것이 있음) } */
   function read(shots, now, opts) {
     now = now || Date.now();
     var out = [], days = {}, kind = '', lastDate = 0;
@@ -933,7 +969,7 @@
         j.items.forEach(function (t) { delete t.edge; });
         unify(j.items, 'cat', ((opts && opts.cats) || []).concat(BS_CATS));
         unify(j.items, 'via', (opts && opts.vias) || []);
-        return { items: j.items.sort(function (a, b) { return b.ts - a.ts; }), kind: 'banksalad', days: j.days.sort(function (a, b) { return b.date - a.date; }) };
+        return { items: j.items.sort(function (a, b) { return b.ts - a.ts; }), kind: 'banksalad', low: j.low, days: j.days.sort(function (a, b) { return b.date - a.date; }) };
       }
     }
     reads.forEach(function (rd, si) {
@@ -969,7 +1005,7 @@
       unify(out, 'cat', ((opts && opts.cats) || []).concat(BS_CATS));
       unify(out, 'via', (opts && opts.vias) || []);
     }
-    return { items: out.sort(function (a, b) { return b.ts - a.ts; }), kind: kind, days: Object.keys(days).map(function (k) { return days[k]; }).sort(function (a, b) { return b.date - a.date; }) };
+    return { items: out.sort(function (a, b) { return b.ts - a.ts; }), kind: kind, low: reads.length === 1 && reads[0].r.low || null, days: Object.keys(days).map(function (k) { return days[k]; }).sort(function (a, b) { return b.date - a.date; }) };
   }
   function parseShots(shots, now, opts) { return read(shots, now, opts).items; }
 
