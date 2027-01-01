@@ -340,7 +340,7 @@ input[type=date].t, input[type=datetime-local].t { min-height: 50px; }
 .emo button { font-size: 22px; padding: 7px 0; border-radius: 12px; } .emo button:active { background: var(--field); }
 .btn[disabled] { opacity: .35; }
 .brow { display: flex; align-items: center; padding: 8px 0; }
-.brow .lt { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .brow .lt small { display: block; font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; }
+.brow .lt { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .brow .lt small { display: block; font-size: 12px; color: var(--sub); white-space: normal; word-break: keep-all; }
 .brow .amount { flex: 0 0 42%; min-width: 0; }
 
 /* 첫 화면 · 달 고르기 · 달력 · 한 해 · 견주기 */
